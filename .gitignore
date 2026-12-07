@@ -1,0 +1,33 @@
+# 运行时数据：文案、分镜、扫描结果、语义描述、样式
+doc.txt
+sentences.json
+shots.json
+scan_result.json
+media_cache.json
+media_index.json
+cover_config.json
+subtitle_style.json
+subs.ass
+_scan.log
+.port
+
+# 生成产物与缓存
+out/
+audio/
+segs/
+clips/
+sheets/
+subs_png/
+_tmp/
+__pycache__/
+*.pyc
+
+# 背景音乐属于用户素材，只保留目录
+bgm/*
+!bgm/.gitkeep
+
+# 早期一次性脚本与调试图
+_fill.py
+_preview.py
+_a_out.jpg
+_a_src.jpg

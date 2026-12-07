@@ -1,0 +1,570 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""混剪工作台 MCP Server（零依赖，stdio 传输）
+
+让 WorkBuddy / 豆包等支持 MCP 的客户端直接读写工作台内容：
+
+  文案层
+    read_workbench  —— 读出文案全文与逐句表（含时码、画面、线索）
+    fill_scenes     —— 批量填写每句的画面内容与素材线索
+
+  素材层
+    read_media      —— 列出待写语义索引的素材（含四帧拼图的绝对路径）
+    write_media_desc—— 写入素材语义描述（拍的是什么、能配什么文案）
+
+stdout 只走协议消息，日志一律走 stderr。
+"""
+import json
+import os
+import sys
+from datetime import datetime
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DOC = os.path.join(BASE, "doc.txt")
+SENT = os.path.join(BASE, "sentences.json")
+SCAN = os.path.join(BASE, "scan_result.json")
+SHEETS = os.path.join(BASE, "sheets")
+SHOTS = os.path.join(BASE, "shots.json")
+DESC = os.path.join(BASE, "media_index.json")
+
+PROTOCOL = "2024-11-05"
+
+TOOLS = [
+    {
+        "name": "read_workbench",
+        "description": (
+            "读取混剪工作台当前内容：文案全文、逐句清单（序号、文案、起止秒、时长、"
+            "画面内容、素材线索、是否需要拆多画面）。填画面前必须先调它。\n"
+            "读到文案后先判断片型，再按该片型骨架分配画面：\n"
+            "- 招商：前 3 秒给具体数字或反常识结论；证据位放真实点位、人次、榜单名次；收尾邀约参观，不喊口号\n"
+            "- 产品销售：开场是使用场景痛点；证据位放成分、参数、真实使用反馈；收尾给价格或购买路径\n"
+            "- 活动：开场是现场情绪高点；证据位放现场人数、嘉宾、规模；收尾给时间地点\n"
+            "- 产品信息流：3 秒内出结果；前后对比或单一卖点；强行动指令\n"
+            "判断依据不足时先问用户，不要硬猜。"
+        ),
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "fill_scenes",
+        "description": (
+            "为句子填写画面内容与素材线索。传 items 数组，每项 {n, scene, clue}，按句序号覆盖，"
+            "只传需要修改的句子即可。\n"
+            "填写要求：\n"
+            "- scene 写「这句该出现什么场景」，要具体到能拍或能找，不要写「相关画面」「展示实力」这类空话\n"
+            "- clue 写「去哪类素材里找」，类目级即可（如 门店/门头、工厂产线、家长手机界面），不需要具体文件名\n"
+            "- scene 与 clue 必须对得上，不能一个要教室一个找工厂\n"
+            "- 同一条素材不要重复用在超过 2 个相邻画面上\n"
+            "- 顺序要跟文案的情绪走：痛点段配压抑画面，方案段配明亮画面"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "n": {"type": "integer", "description": "句子序号，从 1 开始"},
+                            "scene": {"type": "string", "description": "画面内容：这句该出现什么场景"},
+                            "clue": {"type": "string", "description": "素材线索：大概去哪类素材里找"},
+                        },
+                        "required": ["n"],
+                    },
+                }
+            },
+            "required": ["items"],
+        },
+    },
+    {
+        "name": "read_media",
+        "description": (
+            "列出素材清单（视频和图片都算素材），用于写语义索引。返回文件名、类型、规格、时长、"
+            "以及**缩略图的绝对路径**——你必须打开那张图看一眼，再写描述。\n"
+            "视频的缩略图是 2×2 四宫格，顺序为：左上、右上、左下、右下，分别对应视频 10% / 35% / 60% / 85% "
+            "时间点，四格连起来就能判断拍的是什么、机位是固定还是移动；图片的缩略图就是那图片本身。\n"
+            "建议用 only_missing=true 只取还没写过的，避免重复看图和重复计费；一次取 12 条左右，"
+            "写完再取下一批。只想做视频或只想做图片时传 kind。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "only_missing": {
+                    "type": "boolean",
+                    "description": "只返回还没写描述的素材，默认 false（返回全部）",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "最多返回多少条，默认全部。建议一次 12 条",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["all", "video", "image"],
+                    "description": "只取某一类素材，默认 all",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "write_media_desc",
+        "description": (
+            "写入素材语义描述。传 items 数组，每项 {name, what, fit, note}：\n"
+            "- name：素材文件名，必须和 read_media 返回的一致\n"
+            "- what：这段素材拍的是什么。写具体的人、物、地、动作，例如"
+            "「商场中庭的活动展台，几张长桌摆着手工作品，家长带孩子驻足」。"
+            "禁止写「展示实力」「氛围感」这类没有信息量的词\n"
+            "- fit：能配什么文案，给 3–6 个短语，例如 [\"成果展示\",\"现场氛围\",\"家长互动\",\"作品特写\"]。"
+            "要写能用它讲的内容，不要写画面里没有的东西\n"
+            "- note：可选。画质或可用性问题，例如「左侧有遮挡」「右下角有相机水印」「画面偏暗」\n"
+            "写完会落到 media_index.json，按文件名缓存，下次不用重写。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "素材文件名"},
+                            "what": {"type": "string", "description": "拍的是什么：人、物、地、动作"},
+                            "fit": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "能配什么文案，3–6 个短语",
+                            },
+                            "note": {"type": "string", "description": "可选：画质或可用性备注"},
+                        },
+                        "required": ["name", "what"],
+                    },
+                }
+            },
+            "required": ["items"],
+        },
+    },
+    {
+        "name": "read_shots",
+        "description": (
+            "读分镜表：每个画面的文案、画面内容、当前素材、已有的硬规则问题，"
+            "并在末尾附上全部素材的语义索引（what=拍的是什么，fit=能配什么文案）。"
+            "配素材之前先调它。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_media": {
+                    "type": "boolean",
+                    "description": "是否附上素材索引，默认 true",
+                }
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "fill_shots",
+        "description": (
+            "给画面配素材。items 每项 {n, media}，可带 trans；只传要改的画面。\n"
+            "服务端会自动做三件事：把入出点收进素材可用范围（图片自动按画面时长静止）、"
+            "重跑全部硬规则校验、返回还剩下的问题行。\n"
+            "匹配原则：\n"
+            "- 按素材的 what / fit 和这个画面的「画面内容」做语义匹配，不要只看文件名\n"
+            "- 单条素材最多用 2 次，两次间隔 ≥15 秒，且不能用在相邻画面\n"
+            "- 图片画面不超过总数的 20%（图片只能补位，主体必须是视频）\n"
+            "- 竖屏成片优先竖屏素材；横屏素材走模糊背景填充，可以用但少用\n"
+            "- 实在没有合适素材就留空，由服务端标成黑镜——不要硬凑一条不相关的\n"
+            "留黑镜的写法：{n, media: \"\", note: \"补什么 / 约几秒 / 横竖\"}，note 必填，"
+            "例如「补一排同业机构门头 / 约 1.5 秒 / 竖」。\n"
+            "写完会返回统计与剩余问题行；如果问题行不为 0，按提示再调一次修正。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "n": {"type": "integer", "description": "画面序号"},
+                            "media": {"type": "string", "description": "素材文件名"},
+                            "trans": {"type": "string", "description": "可选：硬切/叠化/推/擦"},
+                        },
+                        "required": ["n"],
+                    },
+                }
+            },
+            "required": ["items"],
+        },
+    },
+]
+
+
+# ---------- 读写辅助 ----------
+
+def load_json(path, default):
+    if not os.path.exists(path):
+        return default
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def load_doc():
+    if not os.path.exists(DOC):
+        return ""
+    with open(DOC, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def load_sent():
+    return load_json(SENT, None)
+
+
+def load_desc():
+    d = load_json(DESC, None)
+    if not d:
+        return {"items": {}}
+    d.setdefault("items", {})
+    return d
+
+
+def media_list(kind="all"):
+    d = load_json(SCAN, {})
+    out = []
+    for x in (d.get("items") or []):
+        if x.get("verdict") == "drop":
+            continue
+        k = x.get("kind")
+        if k not in ("video", "image"):
+            continue
+        if kind in ("video", "image") and k != kind:
+            continue
+        out.append(x)
+    return out
+
+
+# ---------- 素材层 ----------
+
+def read_media(only_missing=False, limit=0, kind="all"):
+    vids = media_list(kind)
+    if not vids:
+        return "没有可用素材。请先在工作台第 4 步填目录并扫描。"
+    desc = load_desc()["items"]
+
+    rows = []
+    for v in vids:
+        d = desc.get(v["name"])
+        if only_missing and d:
+            continue
+        rows.append((v, d))
+
+    total_missing = sum(1 for v in vids if not desc.get(v["name"]))
+    if limit and limit > 0:
+        rows = rows[:limit]
+
+    nv = sum(1 for v in vids if v["kind"] == "video")
+    out = ["【素材清单】%s共 %d 条（视频 %d · 图片 %d），已写描述 %d 条，待写 %d 条"
+           % ({"all": "", "video": "只看视频：", "image": "只看图片："}[kind if kind in ("video", "image") else "all"],
+              len(vids), nv, len(vids) - nv,
+              len(vids) - total_missing, total_missing),
+           "本次返回 %d 条。" % len(rows), ""]
+    out.append("每条给出缩略图的绝对路径，请打开图片再写描述：")
+    out.append("视频缩略图 = 2×2 四宫格，左上→右上→左下→右下 对应 10%/35%/60%/85% 处；图片缩略图就是图本身。")
+    out.append("")
+
+    for v, d in rows:
+        p = os.path.join(SHEETS, v["sheet"]) if v.get("sheet") else ""
+        tag = "视频" if v["kind"] == "video" else "图片"
+        if v["kind"] == "video":
+            spec = "%d×%d %s · %.1f 秒 · %s" % (
+                v["w"], v["h"], "竖屏" if v["h"] > v["w"] else "横屏", v.get("dur", 0), v.get("codec", ""))
+        else:
+            spec = "%d×%d %s · 图片" % (v["w"], v["h"], "竖构图" if v["h"] > v["w"] else "横构图")
+        out.append("%s" % v["name"])
+        out.append("    [%s] %s" % (tag, spec))
+        out.append("    缩略图：%s" % (p if p and os.path.exists(p) else "（缺，需重扫）"))
+        if d:
+            out.append("    已写：%s" % d.get("what", ""))
+            out.append("    能配：%s" % "、".join(d.get("fit") or []))
+        out.append("")
+
+    if rows:
+        out.append("看完图后调 write_media_desc 写回，items 一次可传多条。")
+    return "\n".join(out)
+
+
+def write_media_desc(items):
+    vids = {v["name"]: v for v in media_list("all")}
+    data = load_desc()
+    store = data["items"]
+    done, miss = [], []
+    for row in items:
+        name = (row.get("name") or "").strip()
+        if name not in vids:
+            miss.append(name)
+            continue
+        fit = row.get("fit") or []
+        if isinstance(fit, str):
+            fit = [s.strip() for s in fit.replace("，", ",").split(",") if s.strip()]
+        what = (row.get("what") or "").strip()
+        if not what:
+            miss.append(name + "（缺 what）")
+            continue
+        meta = vids[name]
+        store[name] = {
+            "what": what,
+            "fit": [s.strip() for s in fit if str(s).strip()][:8],
+            "note": (row.get("note") or "").strip(),
+            "kind": meta["kind"],
+            "dur": meta.get("dur", 0),
+            "shape": "竖" if meta["h"] > meta["w"] else "横",
+            "at": datetime.now().isoformat(timespec="seconds"),
+            "by": "ai",
+            "status": "done",
+        }
+        done.append(name)
+    save_json(DESC, data)
+
+    left_v = sum(1 for n, v in vids.items() if v["kind"] == "video" and n not in store)
+    left_i = sum(1 for n, v in vids.items() if v["kind"] == "image" and n not in store)
+    msg = "已写入 %d 条。还没写：视频 %d 条、图片 %d 条。" % (len(done), left_v, left_i)
+    if miss:
+        msg += "\n文件名对不上，已跳过：%s" % miss
+    return msg
+
+
+def call_tool(name, args):
+    if name == "read_workbench":
+        return read_workbench()
+    if name == "fill_scenes":
+        return fill_scenes(args.get("items") or [])
+    if name == "read_media":
+        return read_media(bool(args.get("only_missing")), int(args.get("limit") or 0),
+                          (args.get("kind") or "all"))
+    if name == "write_media_desc":
+        return write_media_desc(args.get("items") or [])
+    if name == "read_shots":
+        return read_shots(bool(args.get("include_media", True)))
+    if name == "fill_shots":
+        return fill_shots(args.get("items") or [])
+    raise ValueError("未知工具：%s" % name)
+
+# ---------- 文案层 ----------
+
+def read_shots(include_media=True):
+    d = load_json(SHOTS, {})
+    items = d.get("items") or []
+    if not items:
+        return "还没有分镜。请先在工作台点「生成分镜」。"
+    st = d.get("stats") or {}
+    prob = d.get("problems") or {}
+    out = ["【分镜表】%d 个画面，总长 %s 秒，其中黑镜 %s 个、图片 %s 个"
+           % (len(items), st.get("total_dur", "?"), st.get("black", "?"), st.get("images", 0)), ""]
+    for s in items:
+        out.append("画面 %d [%.2f 秒] %s" % (s["n"], s.get("dur", 0), s.get("text", "")))
+        out.append("    画面内容：%s" % (s.get("scene") or "（未填）"))
+        out.append("    当前素材：%s" % (s.get("media") or "（未配）"))
+        p = prob.get(str(s["n"])) or []
+        if p:
+            out.append("    问题：%s" % "；".join(p))
+    if include_media:
+        idx = load_desc()["items"]
+        out += ["", "【素材索引】共 %d 条" % len(idx),
+                "（what = 拍的是什么，fit = 能配什么文案；图片只能补位，不超过画面总数 20%）", ""]
+        for name, v in idx.items():
+            out.append("%s [%s]" % (name, v.get("kind", "video")))
+            out.append("    what: %s" % v.get("what", ""))
+            out.append("    fit : %s" % "、".join(v.get("fit") or []))
+            if v.get("note"):
+                out.append("    note: %s" % v["note"])
+    return "\n".join(out)
+
+
+def fill_shots(rows):
+    import media as _m
+    d = load_json(SHOTS, {})
+    items = d.get("items") or []
+    if not items:
+        return "还没有分镜。请先在工作台点「生成分镜」。"
+    by_n = {s["n"]: s for s in items}
+    mm = {x["name"]: x for x in media_list("all")}
+    done, miss = [], []
+    for r in rows:
+        n = r.get("n")
+        s = by_n.get(n)
+        if s is None:
+            miss.append("画面 %s" % n)
+            continue
+        name = (r.get("media") or "").strip()
+        # 显式清空 = 留黑镜：media 传空串或 null，再在 note 里写补什么、多长、横竖
+        if "media" in r and not name:
+            s["media"] = ""
+            s["src_in"] = 0.0
+            s["src_out"] = 0.0
+            s["black"] = True
+            s["note"] = (r.get("note") or "").strip()
+            done.append(n)
+            continue
+        if name:
+            m = mm.get(name)
+            if not m:
+                miss.append("%s（素材不存在）" % name)
+                continue
+            s["media"] = name
+            s["black"] = False
+            if m["kind"] == "image":
+                s["src_in"] = 0.0
+                s["src_out"] = round(s["dur"], 2)
+            else:
+                mdur = float(m.get("dur") or 0)
+                need = float(s["dur"])
+                tin = float(r.get("src_in") or 0)
+                tin = max(0.0, min(tin, max(0.0, mdur - need - 0.05)))
+                s["src_in"] = round(tin, 2)
+                s["src_out"] = round(min(mdur - 0.05, tin + need + 0.2), 2)
+        if r.get("trans"):
+            s["trans"] = r["trans"]
+        done.append(n)
+
+    problems, stats = _m.check_shots(items, mm)
+    d["problems"] = {str(k): v for k, v in problems.items()}
+    d["stats"] = stats
+    save_json(SHOTS, d)
+
+    bad = {k: v for k, v in problems.items() if v}
+    msg = "已配 %d 个画面（%s）。统计：图片 %s 个（%s%%）· 黑镜 %s 个 · 单素材最多 %s 次 · 问题行 %d。" % (
+        len(done), done[:20], stats["images"], stats["img_pct"],
+        stats["black"], stats["max_reuse"], len(bad))
+    if bad:
+        msg += "\n\n还要修的："
+        for n, v in list(bad.items())[:12]:
+            msg += "\n画面 %s：%s" % (n, "；".join(v))
+    if miss:
+        msg += "\n\n没处理：%s" % miss
+    return msg
+
+
+# ---------- 文案层 ----------
+
+def read_workbench():
+    text = load_doc()
+    data = load_sent()
+    if not text and not data:
+        return "工作台还是空的：没有文案，也没有拆句。"
+
+    out = ["【文案全文】", text or "（空）", ""]
+    if not data:
+        out.append("还没拆句。请在界面上点「拆短句」。")
+        return "\n".join(out)
+
+    items = data.get("items", [])
+    total = data.get("total", 0)
+    has_time = bool(items) and all("start" in it for it in items)
+    if has_time:
+        out.append("【逐句表】共 %d 句，总长 %s 秒，音色 %s，对齐方式 %s"
+                   % (len(items), total, data.get("voice", "?"), data.get("method", "?")))
+    else:
+        out.append("【逐句表】共 %d 句（还没算时码，请在工作台点「算时码」）" % len(items))
+    out.append("")
+    for it in items:
+        if "start" in it:
+            head = "%2d. [%.2f-%.2f / %.2fs]%s %s" % (
+                it["n"], it["start"], it["end"], it["dur"],
+                "  ⚑拆多画面" if it.get("flag") == "split" else
+                ("  ⚑共用画面" if it.get("flag") == "share" else ""),
+                it["text"],
+            )
+        else:
+            head = "%2d. %s" % (it["n"], it["text"])
+        out.append(head)
+        out.append("    画面：%s" % (it.get("scene") or "（未填）"))
+        out.append("    线索：%s" % (it.get("clue") or "（未填）"))
+    unfilled = [it["n"] for it in items if not it.get("scene")]
+    out.append("")
+    out.append("未填画面的句子：" + (str(unfilled) if unfilled else "无"))
+    return "\n".join(out)
+
+
+def fill_scenes(items):
+    data = load_sent()
+    if not data:
+        return "还没有拆句，先在工作台点「拆短句」。"
+    by_n = {it["n"]: it for it in data.get("items", [])}
+    done, miss = [], []
+    for row in items:
+        n = row.get("n")
+        it = by_n.get(n)
+        if it is None:
+            miss.append(n)
+            continue
+        if "scene" in row:
+            it["scene"] = (row.get("scene") or "").strip()
+        if "clue" in row:
+            it["clue"] = (row.get("clue") or "").strip()
+        done.append(n)
+    save_json(SENT, data)
+    msg = "已填写 %d 句：%s" % (len(done), done)
+    if miss:
+        msg += "\n序号不存在，已跳过：%s" % miss
+    msg += "\n工作台页面 1.5 秒内会自动刷新。"
+    return msg
+
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def main():
+    for raw in sys.stdin:
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            msg = json.loads(raw)
+        except Exception:
+            continue
+
+        method = msg.get("method")
+        mid = msg.get("id")
+
+        # 通知没有 id，不回
+        if mid is None:
+            continue
+
+        try:
+            if method == "initialize":
+                ver = (msg.get("params") or {}).get("protocolVersion") or PROTOCOL
+                result = {
+                    "protocolVersion": ver,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "mixcut-workbench", "version": "1.1.0"},
+                }
+            elif method == "tools/list":
+                result = {"tools": TOOLS}
+            elif method == "tools/call":
+                params = msg.get("params") or {}
+                text = call_tool(params.get("name"), params.get("arguments") or {})
+                result = {"content": [{"type": "text", "text": text}], "isError": False}
+            elif method == "ping":
+                result = {}
+            else:
+                send({"jsonrpc": "2.0", "id": mid,
+                      "error": {"code": -32601, "message": "未知方法：%s" % method}})
+                continue
+            send({"jsonrpc": "2.0", "id": mid, "result": result})
+        except Exception as e:
+            send({"jsonrpc": "2.0", "id": mid,
+                  "error": {"code": -32000, "message": repr(e)}})
+
+
+if __name__ == "__main__":
+    main()

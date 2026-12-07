@@ -1,0 +1,1961 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>混剪工作台 · 文案与口播</title>
+<style>
+:root{
+  --bg:#f4f6fa; --panel:#fff; --line:#e3e8f0;
+  --text:#0f172a; --muted:#64748b; --faint:#94a3b8;
+  --accent:#4f46e5; --accent-soft:#eef2ff;
+  --green:#059669; --amber:#d97706; --red:#dc2626;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+  background:var(--bg);color:var(--text);overflow:hidden;
+}
+.app{height:100vh;display:flex;flex-direction:column}
+
+header{
+  height:50px;flex:0 0 50px;display:flex;align-items:center;gap:10px;
+  padding:0 22px;background:var(--panel);border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:8px;font-weight:650;font-size:13.5px}
+.brand::before{content:"";width:14px;height:14px;border-radius:4px;background:linear-gradient(135deg,#4f46e5,#818cf8)}
+.step{font-size:11px;color:var(--muted);padding:2px 8px;border-radius:5px;background:#f1f5f9}
+.tabs{display:flex;gap:3px;margin-left:8px}
+.tab{
+  border:none;background:transparent;padding:6px 13px;border-radius:7px;
+  color:var(--muted);font-size:12.5px;font-weight:550;
+}
+.tab:hover{background:#f8fafc;color:var(--text)}
+.tab.on{background:var(--accent-soft);color:var(--accent)}
+.spacer{flex:1}
+.save{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--green);transition:background .2s}
+.dot.busy{background:var(--amber)}
+
+main{flex:1;min-height:0;display:flex}
+
+/* 音色浮层：只服务于「生成口播」，用完即收 */
+.vpick{
+  border:1px solid var(--line);background:#fff;border-radius:8px;
+  padding:7px 11px;font-size:13px;color:var(--text);font-weight:550;
+  display:flex;align-items:center;gap:5px;
+}
+.vpick:hover{border-color:#c7d2fe;color:var(--accent)}
+.vpick .caret{font-size:9px;color:var(--faint)}
+.vpop{
+  position:absolute;bottom:calc(100% + 8px);left:0;width:336px;
+  background:#fff;border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 12px 34px rgba(15,23,42,.16);padding:12px;z-index:30;
+}
+.vpop-head{font-size:10.5px;color:var(--faint);font-weight:650;letter-spacing:.5px;margin-bottom:8px}
+.vgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.voice{
+  padding:7px 9px 8px;border:1px solid var(--line);border-radius:8px;
+  cursor:pointer;transition:.12s;position:relative;
+}
+.voice:hover{border-color:#c7d2fe;background:#fafbff}
+.voice.on{border-color:var(--accent);background:var(--accent-soft)}
+.v-top{display:flex;align-items:center;gap:5px}
+.v-name{font-weight:600;font-size:12.5px}
+.v-sex{font-size:9.5px;padding:0 4px;border-radius:3px;background:#f1f5f9;color:var(--muted)}
+.voice.on .v-sex{background:#e0e7ff;color:var(--accent)}
+.v-style{font-size:10.5px;color:var(--faint);margin-top:1px}
+.probe{
+  position:absolute;right:6px;bottom:5px;border:1px solid var(--line);background:#fff;
+  border-radius:9px;font-size:9.5px;padding:1px 6px;color:var(--muted);line-height:1.5;
+}
+.probe:hover{border-color:var(--accent);color:var(--accent)}
+.probe.playing{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* 右侧 */
+section{flex:1;display:flex;flex-direction:column;min-width:0;padding:16px 20px;gap:12px;min-height:0;overflow:hidden}
+.sheet{
+  flex:1;display:flex;flex-direction:column;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:0;
+  box-shadow:0 1px 3px rgba(15,23,42,.04);
+}
+textarea{
+  flex:1;width:100%;border:none;outline:none;resize:none;
+  padding:20px 24px;font-family:inherit;font-size:15px;line-height:1.95;
+  color:var(--text);background:transparent;
+}
+textarea::placeholder{color:#b6c2d4}
+.foot{
+  height:38px;flex:0 0 38px;display:flex;align-items:center;gap:14px;
+  padding:0 20px;border-top:1px solid #f1f5f9;background:#fbfcfe;
+}
+.stat{font-size:11.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.stat b{color:var(--muted);font-weight:600}
+.tip{font-size:11px;color:#b6c2d4}
+
+.split{
+  flex:0 0 auto;max-height:38vh;display:flex;flex-direction:column;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+}
+.sp-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid #f1f5f9;flex:0 0 auto}
+.sp-title{font-weight:600;font-size:13px}
+.sp-stat{font-size:11.5px;color:var(--faint)}
+.sp-x{
+  margin-left:auto;border:none;background:transparent;color:var(--faint);
+  font-size:17px;line-height:1;padding:2px 7px;border-radius:5px;
+}
+.sp-x:hover{background:#f1f5f9;color:var(--text)}
+.sp-list{overflow-y:auto;padding:6px 0}
+.sp-row{padding:7px 16px 6px;border-bottom:1px solid #f8fafc}
+.sp-row:last-child{border-bottom:none}
+.sp-row:hover{background:#fbfcff}
+.sp-line{display:flex;gap:12px;align-items:baseline}
+.sp-detail{display:flex;gap:6px;padding-left:38px;margin-top:3px}
+.sp-detail input{
+  flex:1;min-width:0;border:1px solid transparent;background:transparent;
+  border-radius:6px;padding:3px 7px;font-size:12px;color:var(--muted);
+}
+.sp-detail input.scene{flex:1.6}
+.sp-detail input:hover{border-color:var(--line);background:#fff}
+.sp-detail input:focus{
+  border-color:#a5b4fc;background:#fff;outline:none;color:var(--text);
+  box-shadow:0 0 0 3px rgba(79,70,229,.08);
+}
+.sp-detail input::placeholder{color:#cbd5e1}
+.sp-n{flex:0 0 26px;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;text-align:right}
+.sp-t{flex:1;font-size:13.5px;line-height:1.65;word-break:break-word}
+.sp-c{flex:0 0 42px;text-align:right;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.sp-c.over{color:var(--amber);font-weight:650}
+.sp-time{flex:0 0 98px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sp-dur{flex:0 0 40px;text-align:right;font-size:11px;color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
+.sp-fl{flex:0 0 48px;text-align:center}
+.flag{font-style:normal;font-size:10px;padding:1px 5px;border-radius:4px;font-weight:600;white-space:nowrap}
+.flag.share{background:var(--accent-soft);color:var(--accent)}
+.flag.split{background:#fff7ed;color:var(--amber)}
+
+.bar{
+  display:flex;align-items:center;gap:12px;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;padding:11px 16px;flex-wrap:wrap;
+  position:relative;
+}
+.gen{
+  border:none;border-radius:8px;padding:8px 18px;font-weight:600;color:#fff;
+  background:var(--accent);font-size:13px;
+}
+.gen:hover{filter:brightness(.94)}
+.gen:disabled{opacity:.5;cursor:not-allowed}
+.gen.busy{background:var(--amber)}
+.alt{background:#fff;color:var(--text);border:1px solid var(--line)}
+.alt:hover{border-color:#c7d2fe;color:var(--accent);filter:none}
+.msg{font-size:11.5px;color:var(--muted)}
+.msg.err{color:var(--red)}
+audio{flex:1;min-width:220px;height:34px}
+.dur{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dur b{color:var(--text);font-weight:650}
+
+/* ---------- 素材页 ---------- */
+.src-bar{
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;
+}
+.src-bar input{
+  flex:1;min-width:240px;border:1px solid var(--line);border-radius:7px;
+  padding:7px 10px;outline:none;font-size:12.5px;
+}
+.src-bar input:focus{border-color:#a5b4fc;box-shadow:0 0 0 3px rgba(79,70,229,.1)}
+.aspect{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.aspect button{
+  border:none;background:#fff;padding:7px 13px;font-size:12px;color:var(--muted);font-weight:550;
+}
+.aspect button.on{background:var(--accent);color:#fff}
+.scan-stat{font-size:12px;color:var(--muted);padding:0 2px;line-height:1.6}
+.mgrid{
+  flex:1;min-height:0;overflow-y:auto;display:flex;flex-wrap:wrap;
+  gap:11px;align-content:flex-start;align-items:flex-start;
+}
+.mcard{
+  flex:0 0 236px;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;display:flex;flex-direction:column;
+}
+.mcard.drop{opacity:.5}
+.mcard img{width:100%;height:150px;object-fit:contain;display:block;background:#f8fafc;flex:0 0 auto}
+.mcard .body{padding:8px 10px 9px}
+.mrow{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.mname{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.mtag{font-size:10px;padding:1px 6px;border-radius:4px;font-weight:600;white-space:nowrap}
+.mtag.ok{background:#ecfdf5;color:var(--green)}
+.mtag.warn{background:#fffbeb;color:var(--amber)}
+.mtag.drop{background:#fef2f2;color:var(--red)}
+.mline{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.mnote{font-size:11px;color:var(--amber);margin-top:3px;line-height:1.5}
+.mnote.bad{color:var(--red)}
+
+/* ---------- 分镜表：左选画面，右看大图 ---------- */
+.shot-bar{
+  display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;
+}
+.shot-stat{font-size:12px;color:var(--muted);line-height:1.6}
+.shot-stat b{color:var(--text);font-weight:650}
+.shot-stat .warn{color:var(--red)}
+
+.sd-wrap{flex:1;min-height:0;display:grid;grid-template-columns:310px minmax(0,1fr);gap:12px}
+
+/* 左栏：画面清单 */
+.sd-nav{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-y:auto;padding:6px}
+.sn-row{display:flex;gap:9px;align-items:flex-start;padding:7px 9px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.sn-row:hover{background:#f7f9ff}
+.sn-row.on{background:var(--accent-soft);border-color:#c7d2fe}
+.sn-n{flex:0 0 20px;text-align:right;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;padding-top:2px}
+.sn-body{flex:1;min-width:0}
+.sn-text{font-size:12.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sn-row.bad .sn-text{color:var(--red)}
+.sn-meta{font-size:10.5px;color:var(--faint);margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sn-dot{flex:0 0 6px;height:6px;border-radius:50%;margin-top:7px;background:#cbd5e1}
+.sn-row.bad .sn-dot{background:var(--red)}
+.sn-row.black .sn-meta{color:var(--amber)}
+.sn-row.black .sn-dot{background:var(--amber)}
+
+/* 右栏：选中画面详情 */
+.sd-main{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-y:auto;display:flex;flex-direction:column}
+.sd-head{display:flex;gap:12px;align-items:flex-start;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
+.sd-kicker{font-size:11px;color:var(--faint);letter-spacing:.4px;font-variant-numeric:tabular-nums}
+.sd-text{font-size:17px;font-weight:600;line-height:1.45;margin-top:4px}
+.sd-scene{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.6}
+.sd-scene b{color:var(--text);font-weight:600}
+.sd-step{margin-left:auto;display:flex;gap:6px;flex:0 0 auto}
+.sd-step button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 10px;font-size:12px;color:var(--muted);cursor:pointer}
+.sd-step button:hover{border-color:var(--accent);color:var(--accent)}
+.sd-step button:disabled{opacity:.4;cursor:default}
+
+.sd-body{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:18px;padding:16px 18px 20px;align-items:start}
+.sd-shot{display:flex;align-items:center;justify-content:center;min-height:220px;overflow:hidden;cursor:zoom-in}
+.sd-shot img{max-width:100%;max-height:560px;display:block;border-radius:8px;background:#0b1220;box-shadow:0 2px 14px rgba(15,23,42,.14)}
+.sd-shot .empty{background:#0b1220;border-radius:10px;color:#64748b;font-size:12px;padding:70px 26px;text-align:center;line-height:1.7}
+.sd-cap{font-size:10.5px;color:var(--faint);margin-top:7px;text-align:center}
+.sd-video{width:100%;max-height:300px;border-radius:10px;background:#0b1220;display:block;margin-top:10px}
+
+.sd-fields{display:flex;flex-direction:column;gap:12px}
+.sd-field label{display:block;font-size:10.5px;color:var(--faint);margin-bottom:4px;letter-spacing:.3px}
+.sd-field .row{display:flex;gap:8px;align-items:center}
+.sd-field .row span{color:var(--faint);font-size:11px}
+.sd-field input,.sd-field select{width:100%;border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:12.5px;background:#fff;font-variant-numeric:tabular-nums}
+.sd-field input:focus,.sd-field select:focus{outline:none;border-color:var(--accent)}
+.mpick{width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;background:#fff;padding:8px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:12px}
+.mpick:hover{border-color:var(--accent)}
+.mpick .mname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.mpick .mtag{flex:0 0 auto;font-size:10.5px;color:var(--accent)}
+.sd-status{font-size:11.5px;line-height:1.65;color:var(--muted);background:#f8fafc;border-radius:8px;padding:8px 10px;border:1px solid #eef2f7}
+.sd-status.bad{color:var(--red);background:#fff5f5;border-color:#fde2e2}
+.sd-status.black{color:#334155;background:#f1f5f9}
+
+/* 素材选择器 */
+.picker{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:70;display:none;align-items:center;justify-content:center;padding:28px}
+.picker.on{display:flex}
+.pk-box{background:var(--panel);border-radius:14px;width:min(1080px,95vw);height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(15,23,42,.3)}
+.pk-head{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.pk-head .t{font-weight:650;font-size:13.5px}
+.pk-head .c{font-size:11px;color:var(--faint)}
+.pkf{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;color:var(--muted);cursor:pointer}
+.pkf.on{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent);font-weight:600}
+.pk-head input{flex:1;max-width:300px;border:1px solid var(--line);border-radius:7px;padding:6px 10px;font-size:12.5px}
+.pk-head button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);cursor:pointer}
+.pk-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.pk-grid{padding:14px 16px;columns:164px;column-gap:11px}
+.pk-card{break-inside:avoid;margin:0 0 11px;border:1.5px solid var(--line);border-radius:9px;overflow:hidden;background:#fff;cursor:pointer;display:block}
+.pk-card:hover{border-color:#a5b4fc}
+.pk-card.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.pk-card img{width:100%;height:auto;display:block;background:#0b1220}
+.pk-card .n{font-size:10.5px;padding:5px 7px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-card .d{font-size:10px;color:var(--faint);padding:1px 7px 6px}
+
+/* ---------- 成片页 ---------- */
+.rchk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
+.rchk input{width:14px;height:14px;accent-color:var(--accent)}
+#rBgm,#rRes{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12.5px;background:#fff;color:var(--text)}
+.rbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 270px 300px;gap:14px;align-items:start}
+.rvwrap{
+  grid-column:1;min-width:0;height:calc(100vh - 210px);
+  display:flex;align-items:center;justify-content:center;
+}
+.samp{grid-column:2;width:270px;display:flex;flex-direction:column;gap:6px;align-self:start}
+.rside{grid-column:3}
+.sactual{font-size:11px;color:var(--amber);line-height:1.5}
+#rVideo{
+  height:100%;width:auto;max-width:100%;aspect-ratio:9/16;object-fit:contain;
+  border-radius:12px;background:#0b1220;display:block;
+}
+#rVideo:not([src]){display:none}
+.rvempty{font-size:12px;color:var(--faint);text-align:center;line-height:1.9}
+#rVideo[src] + .rvempty{display:none}
+.rside{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 190px);overflow-y:auto;padding-right:2px}
+.rcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+.rcard h4{font-size:11px;font-weight:650;color:var(--faint);letter-spacing:.5px;margin-bottom:6px}
+.rcard p{font-size:12px;color:var(--muted);line-height:1.7}
+.rcard b{color:var(--text);font-weight:600}
+
+.spreview{width:100%;border-radius:10px;display:block;background:#0b1220;border:1px solid var(--line)}
+.srow2{display:flex;align-items:center;gap:8px}
+.sbtn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 9px;font-size:12px;color:var(--muted);cursor:pointer}
+.sbtn:hover{border-color:#c7d2fe;color:var(--accent)}
+.shint{font-size:11px;color:var(--faint)}
+.sgroup{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.shead{display:flex;align-items:center;justify-content:space-between}
+.shead label{font-size:12px;font-weight:600;color:var(--text)}
+.shead input[type=checkbox]{width:14px;height:14px;accent-color:var(--accent)}
+.sline{display:grid;grid-template-columns:38px 1fr 30px;align-items:center;gap:8px}
+.sline span{font-size:11.5px;color:var(--muted)}
+.sline b{font-size:11px;color:var(--faint);text-align:right;font-variant-numeric:tabular-nums}
+.sline input[type=range]{width:100%;accent-color:var(--accent);height:3px}
+.sline input[type=color]{width:100%;height:22px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;cursor:pointer;-webkit-appearance:none;appearance:none}
+.sline input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.sline input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
+.sline select{width:100%;border:1px solid var(--line);border-radius:6px;padding:3px 5px;font-size:12px;color:var(--text);background:#fff}
+.seg3{display:flex;gap:3px}
+.seg3 button{flex:1;border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 0;font-size:11.5px;color:var(--muted);cursor:pointer}
+.seg3 button.on{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent);font-weight:600}
+
+/* ---------- 封面页 ---------- */
+.cbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.cpreview{
+  width:auto;height:calc(100vh - 200px);aspect-ratio:9/16;max-width:100%;
+  border-radius:12px;background:#0b1220;display:block;margin:0 auto;
+}
+.sline textarea{
+  width:100%;border:1px solid var(--line);border-radius:6px;padding:4px 6px;
+  font-size:12px;font-family:inherit;line-height:1.45;resize:vertical;color:var(--text);
+}
+.sline input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:12px;color:var(--text)}
+
+/* 素材描述 */
+.dgrid{
+  flex:1;min-height:0;overflow-y:auto;display:flex;flex-wrap:wrap;
+  gap:11px;align-content:flex-start;align-items:flex-start;
+}
+.dcard{
+  flex:0 0 248px;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;display:flex;flex-direction:column;
+}
+.dcard .dthumb{
+  height:148px;background:#f8fafc;display:flex;align-items:center;
+  justify-content:center;flex:0 0 auto;
+}
+.dcard .dthumb img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.dbody{padding:8px 10px 10px;display:flex;flex-direction:column;gap:6px}
+.dhead{display:flex;align-items:center;gap:6px}
+.dname{font-size:12px;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtag{font-size:10px;padding:1px 6px;border-radius:4px;font-weight:600;white-space:nowrap}
+.dtag.todo{background:#fff7ed;color:var(--amber)}
+.dtag.done{background:#ecfdf5;color:var(--green)}
+.dmeta{font-size:11px;color:var(--muted);line-height:1.4}
+.dwhat{
+  width:100%;min-height:52px;border:1px solid var(--line);border-radius:6px;
+  padding:5px 6px;font-size:12px;line-height:1.45;resize:vertical;
+  font-family:inherit;color:var(--text);box-sizing:border-box;
+}
+.dfit,.dnote{
+  width:100%;border:1px solid var(--line);border-radius:6px;padding:4px 6px;
+  font-size:11.5px;font-family:inherit;color:var(--text);box-sizing:border-box;
+}
+.aihint{
+  font-size:12px;line-height:1.6;color:var(--muted);background:#f8fafc;
+  border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+}
+
+/* 封面素材选择器 */
+#cpicker{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:60}
+#cpicker.on{display:flex}
+#cpicker .box{background:#fff;border-radius:14px;width:min(1040px,94vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* 复检浮层 */
+.mask{
+  position:fixed;inset:0;background:rgba(15,23,42,.6);
+  display:none;align-items:center;justify-content:center;z-index:60;cursor:zoom-out;
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">混剪工作台</div>
+    <div class="tabs">
+      <button class="tab on" data-tab="text">1 · 文案与口播</button>
+      <button class="tab" data-tab="media">4 · 素材</button>
+      <button class="tab" data-tab="desc">5 · 素材描述</button>
+      <button class="tab" data-tab="shots">6 · 分镜</button>
+      <button class="tab" data-tab="cover">7 · 封面</button>
+      <button class="tab" data-tab="render">8 · 成片</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="save"><span class="dot" id="dot"></span><span id="saveText">—</span></div>
+  </header>
+
+  <main>
+    <section id="tabText">
+      <div class="sheet">
+        <textarea id="doc" placeholder="把文案贴进来。
+
+一行一句，标点照原文写。停手 0.9 秒自动保存。"></textarea>
+        <div class="foot">
+          <span class="stat"><b id="chars">0</b> 字 · <b id="sent">0</b> 句</span>
+          <span class="tip">Ctrl+S 立即存</span>
+        </div>
+      </div>
+
+      <div class="bar">
+        <button class="gen" id="genBtn">生成口播</button>
+        <button class="vpick" id="vBtn">云健<span class="caret">▾</span></button>
+        <button class="gen alt" id="splitBtn">拆成短句</button>
+        <button class="gen alt" id="timeBtn">算时码</button>
+        <span class="msg" id="msg"></span>
+        <audio id="player" controls style="display:none"></audio>
+        <span class="dur" id="dur"></span>
+        <div class="vpop" id="vPop" style="display:none">
+          <div class="vpop-head">选择音色 · 点试听对比</div>
+          <div class="vgrid" id="voices"></div>
+        </div>
+      </div>
+
+      <div class="split" id="splitBox" style="display:none">
+        <div class="sp-head">
+          <span class="sp-title">短句</span>
+          <span class="sp-stat" id="spStat"></span>
+          <button class="sp-x" id="spClose" title="收起">×</button>
+        </div>
+        <div class="sp-list" id="spList"></div>
+      </div>
+    </section>
+
+    <section id="tabMedia" style="display:none">
+      <div class="src-bar">
+        <input id="srcDir" placeholder="素材目录绝对路径，例如 D:\素材\2026春季招商">
+        <div class="aspect">
+          <button data-a="portrait" class="on">竖屏 9:16</button>
+          <button data-a="landscape">横屏 16:9</button>
+        </div>
+        <button class="gen" id="scanBtn">扫描</button>
+      </div>
+      <div class="scan-stat" id="scanStat">填目录后点扫描。读分辨率、时长、编码，每条抽 10/35/60/85% 四帧拼一张图。</div>
+      <div class="mgrid" id="mediaGrid"></div>
+    </section>
+
+    <section id="tabDesc" style="display:none">
+      <div class="src-bar" style="flex-wrap:wrap">
+        <span class="scan-stat" id="descStat">还没有数据</span>
+        <select id="descFilter">
+          <option value="todo">待描述</option>
+          <option value="done">已描述</option>
+          <option value="all">全部</option>
+          <option value="note">有备注</option>
+        </select>
+        <input id="descSearch" placeholder="按文件名过滤">
+        <button class="sbtn" id="descReload">刷新</button>
+        <button class="gen" id="descCopy">复制给 AI 的话</button>
+      </div>
+      <div class="aihint" id="descHint">
+        AI 看图写描述：把右边那句复制给 AI，它会用现成的 MCP 工具逐条看四宫格、写回描述。写完点「刷新」。
+      </div>
+      <div class="dgrid" id="descGrid"></div>
+    </section>
+
+    <section id="tabRender" style="display:none">
+      <div class="shot-bar">
+        <button class="gen" id="renderBtn">生成预览</button>
+        <label class="rchk"><input type="checkbox" id="rSubs" checked> 字幕</label>
+        <label class="rchk"><input type="checkbox" id="rCover" checked> 封面片头</label>
+        <select id="rCoverDur" title="封面停留时长">
+          <option value="1">1.0s</option>
+          <option value="1.5" selected>1.5s</option>
+          <option value="2">2.0s</option>
+          <option value="3">3.0s</option>
+        </select>
+        <select id="rRes" title="输出画质">
+          <option value="1080" selected>1080p 成片</option>
+          <option value="540">540p 快看</option>
+        </select>
+        <select id="rBgm" title="背景音乐"></select>
+        <span class="shot-stat" id="rStat">画面已就绪，点「生成预览」。第一次要切 45 段，约 1 分钟；之后改字幕/换 BGM 会复用已切的段。</span>
+      </div>
+      <div class="rbody">
+        <div class="rvwrap">
+          <video id="rVideo" controls playsinline></video>
+          <div class="rvempty">还没有成片<br>点上面的「生成预览」</div>
+        </div>
+        <div class="samp">
+          <img id="sPreview" class="spreview" alt="字幕样张">
+          <div class="srow2">
+            <button class="sbtn" id="sReset">恢复默认</button>
+            <span class="shint" id="sHint">改动实时预览</span>
+          </div>
+          <div class="sactual" id="sActual"></div>
+        </div>
+        <div class="rside" id="rInfo">
+          <div class="sgroup">
+            <div class="sline"><span>字体</span><select id="sFont"></select></div>
+            <div class="sline"><span>字号</span><input type="range" id="sSize" min="36" max="90" step="2"><b id="sSizeV">54</b></div>
+            <div class="sline"><span>颜色</span><input type="color" id="sColor"><b></b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="shead"><label>描边</label><input type="checkbox" id="sOutlineOn"></div>
+            <div class="sline"><span>颜色</span><input type="color" id="sOutlineColor"><b></b></div>
+            <div class="sline"><span>宽度</span><input type="range" id="sOutlineW" min="0" max="16" step="1"><b id="sOutlineWV">6</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="shead"><label>阴影</label><input type="checkbox" id="sShadowOn"></div>
+            <div class="sline"><span>颜色</span><input type="color" id="sShadowColor"><b></b></div>
+            <div class="sline"><span>浓度</span><input type="range" id="sShadowAlpha" min="0" max="100" step="5"><b id="sShadowAlphaV">35</b></div>
+            <div class="sline"><span>距离</span><input type="range" id="sShadowDist" min="0" max="20" step="1"><b id="sShadowDistV">3</b></div>
+            <div class="sline"><span>模糊</span><input type="range" id="sShadowBlur" min="0" max="24" step="1"><b id="sShadowBlurV">6</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="shead"><label>背景</label><input type="checkbox" id="sBgOn"></div>
+            <div class="sline"><span>颜色</span><input type="color" id="sBgColor"><b></b></div>
+            <div class="sline"><span>浓度</span><input type="range" id="sBgAlpha" min="0" max="100" step="5"><b id="sBgAlphaV">0</b></div>
+            <div class="sline"><span>圆角</span><input type="range" id="sBgRadius" min="0" max="40" step="2"><b id="sBgRadiusV">14</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sline"><span>位置</span>
+              <div class="seg3" id="sPos">
+                <button data-p="bottom" class="on">底部</button><button data-p="middle">中部</button><button data-p="top">顶部</button>
+              </div><b></b>
+            </div>
+            <div class="sline"><span>距边</span><input type="range" id="sMargin" min="0" max="600" step="10"><b id="sMarginV">260</b></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tabCover" style="display:none">
+      <div class="shot-bar">
+        <button class="gen" id="coverExport">保存封面</button>
+        <button class="sbtn" id="coverPick">换素材</button>
+        <span class="shot-stat" id="coverStat">选一张素材，改文案，右边调参数</span>
+      </div>
+      <div class="cbody">
+        <img id="coverPreview" class="cpreview" alt="封面预览">
+        <div class="rside" id="coverPanel">
+          <div class="sgroup">
+            <div class="sline"><span>素材</span><button class="sbtn" id="coverPick2" style="width:100%;text-align:left">选择 ›</button><b></b></div>
+            <div class="sline"><span>横向</span><input type="range" id="cFx" min="0" max="100" step="1"><b id="cFxV">50</b></div>
+            <div class="sline"><span>纵向</span><input type="range" id="cFy" min="0" max="100" step="1"><b id="cFyV">45</b></div>
+            <div class="sline"><span>缩放</span><input type="range" id="cZoom" min="100" max="220" step="2"><b id="cZoomV">100</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sline"><span>标题</span><textarea id="cTitle" rows="2" placeholder="回车换行"></textarea><b></b></div>
+            <div class="sline"><span>字号</span><input type="range" id="cTitleSize" min="60" max="200" step="2"><b id="cTitleSizeV">124</b></div>
+            <div class="sline"><span>字体</span><select id="cFont"></select><b></b></div>
+            <div class="shead"><label>渐变填充</label><input type="checkbox" id="cGradOn"></div>
+            <div class="sline"><span>上</span><input type="color" id="cGrad1"><b></b></div>
+            <div class="sline"><span>下</span><input type="color" id="cGrad2"><b></b></div>
+            <div class="sline"><span>描边</span><input type="range" id="cStroke" min="0" max="24" step="1"><b id="cStrokeV">10</b></div>
+            <div class="sline"><span>色</span><input type="color" id="cStrokeColor"><b></b></div>
+            <div class="shead"><label>阴影</label><input type="checkbox" id="cShadowOn"></div>
+            <div class="sline"><span>色</span><input type="color" id="cShadowColor"><b></b></div>
+            <div class="sline"><span>浓度</span><input type="range" id="cShadowAlpha" min="0" max="100" step="5"><b id="cShadowAlphaV">62</b></div>
+            <div class="sline"><span>距离</span><input type="range" id="cShadowDist" min="0" max="60" step="1"><b id="cShadowDistV">18</b></div>
+            <div class="sline"><span>模糊</span><input type="range" id="cShadowBlur" min="0" max="60" step="1"><b id="cShadowBlurV">22</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sline"><span>副标题</span><input id="cSub" type="text"><b></b></div>
+            <div class="sline"><span>字号</span><input type="range" id="cSubSize" min="24" max="72" step="2"><b id="cSubSizeV">42</b></div>
+            <div class="shead"><label>角标</label><input type="checkbox" id="cBadgeOn"></div>
+            <div class="sline"><span>文字</span><input id="cBadge" type="text"><b></b></div>
+            <div class="sline"><span>字号</span><input type="range" id="cBadgeSize" min="20" max="64" step="2"><b id="cBadgeSizeV">32</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sline"><span>压暗</span><input type="range" id="cScrim" min="0" max="100" step="5"><b id="cScrimV">72</b></div>
+            <div class="sline"><span>起点</span><input type="range" id="cScrimStart" min="0" max="90" step="5"><b id="cScrimStartV">40</b></div>
+            <div class="sline"><span>下边距</span><input type="range" id="cMargin" min="60" max="400" step="10"><b id="cMarginV">150</b></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tabShots" style="display:none">
+      <div class="shot-bar">
+        <button class="gen" id="buildShots">生成时间轴</button>
+        <button class="sbtn" id="matchCopy">复制「配素材」的话</button>
+        <span class="shot-stat" id="shotStat">还没有分镜。先在第 4 步扫好素材、在第 1 步算好时码，再点生成。</span>
+      </div>
+      <div class="aihint" id="matchHint" style="display:none"></div>
+      <div class="sd-wrap">
+        <div class="sd-nav" id="shotNav"></div>
+        <div class="sd-main" id="shotMain"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<audio id="probe"></audio>
+
+<div class="mask" id="clipMask" style="display:none">
+  <video id="clipVideo" controls style="max-width:min(720px,80vw);max-height:80vh;border-radius:10px;background:#000"></video>
+</div>
+
+<div class="mask" id="zoomMask" style="display:none">
+  <img id="zoomImg" alt="" style="max-width:min(96vw,1000px);max-height:92vh;border-radius:10px;background:#fff">
+</div>
+
+<div class="picker" id="cpicker">
+  <div class="pk-box">
+    <div class="pk-head">
+      <span class="t">选封面素材</span>
+      <span class="c" id="cpCount"></span>
+      <button class="pkf on" data-k="all">全部</button>
+      <button class="pkf" data-k="video">视频</button>
+      <button class="pkf" data-k="image">图片</button>
+      <input id="cpSearch" placeholder="按文件名过滤…">
+      <button id="cpClose">关闭</button>
+    </div>
+    <div class="pk-scroll">
+      <div class="pk-grid" id="cpGrid"></div>
+    </div>
+  </div>
+</div>
+
+<div class="picker" id="picker">
+  <div class="pk-box">
+    <div class="pk-head">
+      <span class="t">换素材 · 画面 <b id="pkShot">1</b></span>
+      <span class="c" id="pkCount"></span>
+      <button class="pkf on" data-k="all">全部</button>
+      <button class="pkf" data-k="video">视频</button>
+      <button class="pkf" data-k="image">图片</button>
+      <input id="pkSearch" placeholder="按文件名过滤…">
+      <button id="pkClose">关闭</button>
+    </div>
+    <div class="pk-scroll">
+      <div class="pk-grid" id="pkGrid"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ta = document.getElementById("doc");
+const dot = document.getElementById("dot");
+const saveText = document.getElementById("saveText");
+const player = document.getElementById("player");
+const probe = document.getElementById("probe");
+const msg = document.getElementById("msg");
+const genBtn = document.getElementById("genBtn");
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+let voices = [];
+let picked = localStorage.getItem("wb.voice") || "";
+let timer = null, probeVoice = "", probeLoading = "";
+
+/* ---------- 文案保存 ---------- */
+function stats() {
+  const t = ta.value;
+  document.getElementById("chars").textContent = t.replace(/\s/g, "").length;
+  document.getElementById("sent").textContent =
+    t.split(/[。！？；…!?;\n]/).map(s => s.trim()).filter(Boolean).length;
+}
+function mark(busy, text) {
+  dot.className = "dot" + (busy ? " busy" : "");
+  saveText.textContent = text;
+}
+async function save() {
+  mark(true, "保存中");
+  try {
+    const r = await fetch("/api/doc", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: ta.value })
+    });
+    const j = await r.json();
+    mark(false, "已保存 " + j.saved_at.slice(11, 19));
+  } catch (e) { mark(false, "未连接"); }
+}
+
+/* ---------- 音色 ---------- */
+function renderVoices() {
+  const cur = voices.find(x => x.id === picked);
+  document.getElementById("vBtn").innerHTML =
+    esc(cur ? cur.name : "音色") + '<span class="caret">▾</span>';
+  document.getElementById("voices").innerHTML = voices.map(v => `
+    <div class="voice${v.id === picked ? " on" : ""}" data-v="${v.id}">
+      <div class="v-top">
+        <span class="v-name">${v.name}</span>
+        <span class="v-sex">${v.sex}</span>
+      </div>
+      <div class="v-style">${v.style}</div>
+      <button class="probe${probeVoice === v.id ? " playing" : ""}" data-p="${v.id}">
+        ${probeLoading === v.id ? "…" : probeVoice === v.id ? "停" : "试听"}
+      </button>
+    </div>`).join("");
+}
+
+function previewText() {
+  const t = ta.value.trim();
+  if (!t) return "你好，这是这段音色的试听效果。";
+  const first = t.split(/[。！？；\n…]/)[0].trim();
+  return (first || t).slice(0, 20);
+}
+
+async function doProbe(vid) {
+  if (probeVoice === vid) {
+    probe.pause();
+    probeVoice = "";
+    renderVoices();
+    return;
+  }
+  probeVoice = vid;
+  probeLoading = vid;
+  renderVoices();
+  try {
+    const r = await fetch("/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: previewText(), voice: vid, kind: "preview" })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.msg);
+    probeLoading = "";
+    probe.src = j.url;
+    renderVoices();
+    await probe.play();
+  } catch (e) {
+    probeLoading = "";
+    probeVoice = "";
+    renderVoices();
+    msg.textContent = "试听失败：" + e.message;
+    msg.className = "msg err";
+  }
+}
+
+probe.addEventListener("ended", () => { probeVoice = ""; renderVoices(); });
+
+const vPop = document.getElementById("vPop");
+function toggleV(show) {
+  if (show === undefined) show = vPop.style.display === "none";
+  vPop.style.display = show ? "block" : "none";
+}
+
+document.getElementById("vBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleV();
+});
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#vPop") && !e.target.closest("#vBtn")) toggleV(false);
+});
+
+document.getElementById("voices").addEventListener("click", (ev) => {
+  const pb = ev.target.closest("[data-p]");
+  if (pb) { ev.stopPropagation(); doProbe(pb.dataset.p); return; }
+  const card = ev.target.closest("[data-v]");
+  if (!card) return;
+  picked = card.dataset.v;
+  localStorage.setItem("wb.voice", picked);
+  renderVoices();
+  toggleV(false);
+});
+
+/* ---------- 拆句 ---------- */
+function renderSplit(p) {
+  const items = p.items || [];
+  const hasTime = items.length && items[0].start !== undefined;
+  const chars = items.reduce((a, x) => a + x.chars, 0);
+  const longest = Math.max(...items.map(x => x.chars));
+  const over = items.filter(x => x.over).length;
+
+  let stat = `${items.length} 句 · 共 ${chars} 字 · 平均 ${(chars / items.length).toFixed(1)} 字 · 最长 ${longest} 字`;
+  if (hasTime) {
+    stat = `${items.length} 句 · 总时长 ${p.total.toFixed(2)} 秒 · 平均 ${(chars / items.length).toFixed(1)} 字`;
+    if (p.share) stat += ` · ${p.share} 句共用画面`;
+    if (p.split) stat += ` · ${p.split} 句拆多画面`;
+    if (p.method === "fallback") stat += " · 按字数估算（未逐字对齐）";
+  } else if (over) {
+    stat += ` · ${over} 句超 ${p.limit || 18} 字`;
+  }
+  document.getElementById("spStat").textContent = stat;
+
+  document.getElementById("spList").innerHTML = items.map(it => {
+    const flag = it.flag === "share" ? '<i class="flag share">共用</i>'
+               : it.flag === "split" ? '<i class="flag split">拆多</i>' : "";
+    const time = hasTime
+      ? `<span class="sp-time">${it.start.toFixed(2)}–${it.end.toFixed(2)}</span>
+         <span class="sp-dur">${it.dur.toFixed(2)}</span>
+         <span class="sp-fl">${flag}</span>` : "";
+    return `<div class="sp-row">
+      <div class="sp-line">
+        <span class="sp-n">${it.n}</span>
+        <span class="sp-t">${esc(it.text)}</span>
+        ${time}
+        <span class="sp-c${it.over ? " over" : ""}">${it.chars}</span>
+      </div>
+      <div class="sp-detail">
+        <input class="scene" data-k="scene" data-n="${it.n}" value="${esc(it.scene || "")}" placeholder="画面内容">
+        <input class="clue" data-k="clue" data-n="${it.n}" value="${esc(it.clue || "")}" placeholder="素材线索">
+      </div>
+    </div>`;
+  }).join("");
+
+  document.getElementById("splitBox").style.display = "flex";
+}
+
+document.getElementById("splitBtn").addEventListener("click", async () => {
+  const text = ta.value.trim();
+  if (!text) { msg.textContent = "先写文案"; msg.className = "msg err"; ta.focus(); return; }
+  const btn = document.getElementById("splitBtn");
+  btn.disabled = true;
+  msg.textContent = "拆分中…";
+  msg.className = "msg";
+  try {
+    const r = await fetch("/api/split", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.msg);
+    renderSplit(j);
+    msg.textContent = "";
+  } catch (e) {
+    msg.textContent = e.message;
+    msg.className = "msg err";
+  }
+  btn.disabled = false;
+});
+
+document.getElementById("timeBtn").addEventListener("click", async () => {
+  if (!ta.value.trim()) { msg.textContent = "先写文案"; msg.className = "msg err"; ta.focus(); return; }
+  const btn = document.getElementById("timeBtn");
+  btn.disabled = true;
+  msg.textContent = "合成音频、对时间轴…";
+  msg.className = "msg";
+  try {
+    const r = await fetch("/api/timing", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: ta.value, voice: picked })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.msg);
+    renderSplit(j);
+    player.src = j.url;
+    player.style.display = "block";
+    document.getElementById("dur").innerHTML = `时长 <b>${j.total.toFixed(1)}</b> 秒`;
+    msg.textContent = "";
+  } catch (e) {
+    msg.textContent = e.message;
+    msg.className = "msg err";
+  }
+  btn.disabled = false;
+});
+
+document.getElementById("spClose").addEventListener("click", () => {
+  document.getElementById("splitBox").style.display = "none";
+});
+
+document.getElementById("spList").addEventListener("change", async (ev) => {
+  const el = ev.target;
+  if (!el.dataset || !el.dataset.k) return;
+  try {
+    await fetch("/api/item", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ n: Number(el.dataset.n), [el.dataset.k]: el.value })
+    });
+  } catch (e) { /* 本地已更新，失败不影响继续编辑 */ }
+});
+
+/* ---------- 生成 ---------- */
+genBtn.addEventListener("click", async () => {
+  const text = ta.value.trim();
+  if (!text) { msg.textContent = "先贴文案"; msg.className = "msg err"; ta.focus(); return; }
+  if (!picked) { msg.textContent = "先在左边选一个音色"; msg.className = "msg err"; return; }
+
+  genBtn.disabled = true;
+  genBtn.classList.add("busy");
+  genBtn.textContent = "合成中…";
+  msg.textContent = "正在合成整段，长文案要等几秒";
+  msg.className = "msg";
+
+  try {
+    const r = await fetch("/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice: picked, kind: "full" })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.msg);
+    player.src = j.url;
+    player.style.display = "block";
+    player.play();
+    document.getElementById("dur").innerHTML = j.dur ? `时长 <b>${j.dur.toFixed(1)}</b> 秒` : "";
+    msg.textContent = "已完成";
+    msg.className = "msg";
+  } catch (e) {
+    msg.textContent = "失败：" + e.message;
+    msg.className = "msg err";
+  }
+  genBtn.disabled = false;
+  genBtn.classList.remove("busy");
+  genBtn.textContent = "生成口播";
+});
+
+/* ---------- 输入 ---------- */
+ta.addEventListener("input", () => {
+  stats();
+  mark(false, "编辑中…");
+  clearTimeout(timer);
+  timer = setTimeout(save, 900);
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    clearTimeout(timer);
+    save();
+  }
+});
+
+/* ---------- Tab 切换 ---------- */
+document.querySelectorAll("[data-tab]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b === btn));
+    const k = btn.dataset.tab;
+    document.getElementById("tabText").style.display = k === "text" ? "flex" : "none";
+    document.getElementById("tabMedia").style.display = k === "media" ? "flex" : "none";
+    document.getElementById("tabDesc").style.display = k === "desc" ? "flex" : "none";
+    document.getElementById("tabShots").style.display = k === "shots" ? "flex" : "none";
+    document.getElementById("tabRender").style.display = k === "render" ? "flex" : "none";
+    document.getElementById("tabCover").style.display = k === "cover" ? "flex" : "none";
+    // 隐藏状态下元素尺寸为 0，切回来必须重排一次
+    if (k === "media" && lastScan) renderMedia(lastScan);
+    if (k === "desc") loadDesc();
+    if (k === "shots") loadShots();
+    if (k === "render") loadRender();
+    if (k === "cover") loadCover();
+  });
+});
+
+/* ---------- 素材扫描 ---------- */
+let aspect = "portrait", scanTimer = null, lastScan = null;
+
+document.querySelectorAll("[data-a]").forEach(b => {
+  b.addEventListener("click", () => {
+    aspect = b.dataset.a;
+    document.querySelectorAll("[data-a]").forEach(x => x.classList.toggle("on", x === b));
+  });
+});
+
+const mmss = (s) => {
+  s = Math.round(s || 0);
+  return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+};
+const fmtSize = (b) => b > 1073741824 ? (b / 1073741824).toFixed(1) + " GB"
+  : b > 1048576 ? (b / 1048576).toFixed(0) + " MB" : Math.round(b / 1024) + " KB";
+
+function renderMedia(j) {
+  lastScan = j;
+  const items = j.items || [];
+  const ok = items.filter(x => x.verdict === "ok").length;
+  const warn = items.filter(x => x.verdict === "warn").length;
+  const drop = items.filter(x => x.verdict === "drop").length;
+  const imgs = items.filter(x => x.kind === "image").length;
+
+  let stat = `共 ${items.length} 条 · 可用 ${ok} · 需注意 ${warn} · 剔除 ${drop}`;
+  if (imgs) stat += ` · 图片 ${imgs} 条（分镜时可补位，成片中不超 20%）`;
+  if (j.hits) stat += ` · ${j.hits} 条直接读索引`;
+  const cross = items.filter(x => x.verdict !== "drop" &&
+    ((aspect === "portrait" && x.w > x.h) || (aspect === "landscape" && x.h > x.w))).length;
+  if (cross) stat += ` · ${cross} 条方向与成片不同，走模糊填充`;
+  document.getElementById("scanStat").textContent = stat;
+
+  document.getElementById("mediaGrid").innerHTML = items.map(it => {
+    const tag = it.verdict === "ok" ? '<span class="mtag ok">可用</span>'
+              : it.verdict === "warn" ? '<span class="mtag warn">注意</span>'
+              : '<span class="mtag drop">剔除</span>';
+    const dirTxt = it.w > it.h ? "横" : it.w < it.h ? "竖" : "方";
+    const line = it.kind === "image"
+      ? `${it.w}×${it.h} · 图片 · ${fmtSize(it.size)}`
+      : `${it.w}×${it.h} · ${dirTxt} · ${mmss(it.dur)} · ${it.fps ? it.fps + "fps · " : ""}${fmtSize(it.size)}`;
+    const note = it.note ? `<div class="mnote${it.verdict === "drop" ? " bad" : ""}">${esc(it.note)}</div>` : "";
+    return `<div class="mcard ${it.verdict}">
+      ${it.sheet ? `<img src="/sheets/${it.sheet}" loading="lazy" alt="">` : ""}
+      <div class="body">
+        <div class="mrow"><span class="mname" title="${esc(it.file)}">${esc(it.name)}</span>${tag}</div>
+        <div class="mline">${line}</div>
+        ${note}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+async function pollScan() {
+  const j = await fetch("/api/scan/status", { cache: "no-store" }).then(r => r.json());
+  if (j.running) {
+    document.getElementById("scanStat").textContent = `扫描中 ${j.done} / ${j.total || "?"}`;
+    scanTimer = setTimeout(pollScan, 700);
+  } else if (j.error) {
+    document.getElementById("scanStat").textContent = "出错：" + j.error;
+  } else {
+    renderMedia(j);
+  }
+}
+
+document.getElementById("scanBtn").addEventListener("click", async () => {
+  const dir = document.getElementById("srcDir").value.trim();
+  if (!dir) { document.getElementById("srcDir").focus(); return; }
+  const btn = document.getElementById("scanBtn");
+  btn.disabled = true;
+  document.getElementById("scanStat").textContent = "启动扫描…";
+  try {
+    const r = await fetch("/api/scan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir, aspect })
+    }).then(x => x.json());
+    if (!r.ok) {
+      document.getElementById("scanStat").textContent = r.msg;
+    } else {
+      pollScan();
+    }
+  } catch (e) {
+    document.getElementById("scanStat").textContent = "失败：" + e.message;
+  }
+  btn.disabled = false;
+});
+
+/* ---------- 分镜表 ---------- */
+let shotData = null, curShot = 0;
+
+const scanItems = () => (lastScan && lastScan.items) || [];
+const shotMediaInfo = (name) => scanItems().find(x => x.name === name) || null;
+
+async function loadShots() {
+  const [j, d] = await Promise.all([
+    fetch("/api/shots", { cache: "no-store" }).then(r => r.json()),
+    fetch("/api/media/desc", { cache: "no-store" }).then(r => r.json()).catch(() => null)
+  ]);
+  if (d) descData = d;
+  shotData = j;
+  renderShots(j);
+}
+
+function paintMatchHint(items) {
+  const el = document.getElementById("matchHint");
+  const pending = items.filter(s => !s.media && !s.black).length;
+  el.style.display = "block";
+  if (!pending) {
+    el.textContent = "所有画面都配好了。可以逐条校对，或直接去第 8 步生成成片。";
+    return;
+  }
+  const d = descData || {};
+  const desc = d.total
+    ? `素材描述 ${d.done}/${d.total}。`
+    : "还没有素材描述，先去第 5 步让 AI 写。";
+  el.textContent = `${desc}还有 ${pending} 个画面没配素材。点「复制「配素材」的话」发给 AI，它会用 read_shots + fill_shots 配好。`;
+}
+
+document.getElementById("matchCopy").addEventListener("click", async () => {
+  const items = (shotData && shotData.items) || [];
+  const pending = items.filter(s => !s.media && !s.black).length;
+  const txt = pending
+    ? `给工作台分镜配素材：共 ${items.length} 个画面，${pending} 个未配。请用 read_shots 看分镜和素材描述，再用 fill_shots 写回。`
+    : `工作台分镜已经全部配好（${items.length} 个画面），请用 read_shots 复查有没有问题。`;
+  const ok = await copyText(txt);
+  document.getElementById("matchHint").innerHTML = ok
+    ? "已复制。粘贴到对话框发给 AI 就行。"
+    : `浏览器拦了自动复制，请手动选中这句：<br><code style="user-select:all">${esc(txt)}</code>`;
+});
+
+function renderShots(j) {
+  const items = j.items || [];
+  const st = j.stats || {};
+  const prob = j.problems || {};
+  const nav = document.getElementById("shotNav");
+  const main = document.getElementById("shotMain");
+  const stat = document.getElementById("shotStat");
+
+  if (!items.length) {
+    nav.innerHTML = "";
+    main.innerHTML = `<div class="sd-shot"><span class="empty">还没有分镜<br>先在第 1 步算好时码，再点上面的「生成时间轴」</span></div>`;
+    stat.textContent = "还没有分镜。先扫素材、算时码，再点生成时间轴。";
+    document.getElementById("matchHint").style.display = "none";
+    return;
+  }
+
+  const filled = items.filter(s => s.media).length;
+  stat.innerHTML =
+    `已配 <b>${filled}/${items.length}</b> · ` +
+    `<b>${st.shots}</b> 个画面 · <b>${st.total_dur}</b> 秒 · 横屏 ${st.landscape} · ` +
+    `图片 ${st.images || 0}（${st.img_pct || 0}%）· ` +
+    `黑镜 ${st.black}（${st.black_pct}%）· 单素材最多 ${st.max_reuse} 次 · 非硬切 ${st.soft_trans}（${st.soft_pct}%）` +
+    (st.error_rows ? ` · <span class="warn">${st.error_rows} 行待修</span>` : "");
+  paintMatchHint(items);
+
+  if (!items.some(s => s.n === curShot)) curShot = items[0].n;
+
+  nav.innerHTML = items.map(s => {
+    const bad = (prob[String(s.n)] || []).length > 0;
+    const tail = s.black ? "黑镜 · 待补" : (s.media || "未配素材");
+    return `<div class="sn-row${bad ? " bad" : ""}${s.black ? " black" : ""}${s.n === curShot ? " on" : ""}" data-shot="${s.n}">
+      <span class="sn-n">${s.n}</span>
+      <div class="sn-body">
+        <div class="sn-text">${esc(s.text)}</div>
+        <div class="sn-meta">${s.dur.toFixed(2)}s · ${esc(tail)}</div>
+      </div>
+      <i class="sn-dot"></i>
+    </div>`;
+  }).join("");
+
+  const s = items.find(x => x.n === curShot);
+  main.innerHTML = shotDetail(s, items, prob[String(s.n)] || []);
+  const on = nav.querySelector(".sn-row.on");
+  if (on) on.scrollIntoView({ block: "nearest" });
+}
+
+function shotDetail(s, items, problems) {
+  const idx = items.findIndex(x => x.n === s.n);
+  const m = shotMediaInfo(s.media);
+  const isImg = !!(m && m.kind === "image");
+  const img = m && m.sheet ? `/sheets/${m.sheet}` : "";
+  const partTag = s.parts > 1 ? ` · 第 ${s.part}/${s.parts} 段` : "";
+  const stClass = problems.length ? " bad" : (s.black ? " black" : "");
+  const stText = problems.length ? problems.join("；")
+    : (s.black ? ("黑镜 · 待补：" + (s.note || "未写补什么")) : "正常");
+  const srcIn = +(s.src_in || 0), need = s.dur;
+
+  return `<div class="sd-head">
+    <div style="min-width:0">
+      <div class="sd-kicker">画面 ${s.n} / ${items.length} · 成片 ${s.start.toFixed(2)}–${s.end.toFixed(2)} 秒 · 时长 ${s.dur.toFixed(2)} 秒${partTag}</div>
+      <div class="sd-text">${esc(s.text)}</div>
+      <div class="sd-scene"><b>画面内容：</b>${esc(s.scene || "未填写")}</div>
+    </div>
+    <div class="sd-step">
+      <button data-go="-1"${idx <= 0 ? " disabled" : ""} title="上一个">↑</button>
+      <button data-go="1"${idx >= items.length - 1 ? " disabled" : ""} title="下一个">↓</button>
+    </div>
+  </div>
+  <div class="sd-body">
+    <div>
+      <div class="sd-shot">${img
+        ? `<img src="${img}" data-zoom="${img}" alt="">`
+        : `<span class="empty">${s.black
+          ? "黑镜 · 待补画面<br><span style='color:#94a3b8;font-size:11px'>补什么见右侧</span>"
+          : "这条素材没有缩略图<br>换一条，或回第 4 步重扫"}</span>`}</div>
+      <div class="sd-cap">${img ? (isImg ? "图片素材 · 点图放大" : "四帧预览 · 点图放大") : ""}</div>
+    </div>
+    <div class="sd-fields">
+      <div class="sd-field">
+        <label>素材</label>
+        <button class="mpick" id="pickBtn">
+          <span class="mname">${esc(s.black ? "黑镜 · 未配素材" : (s.media || "未配素材"))}</span>
+          <span class="mtag">更换 ›</span>
+        </button>
+        ${m ? `<label style="margin-top:5px">${m.w}×${m.h} ${m.h > m.w ? "竖屏" : "横屏"} · ${isImg ? "图片素材" : `素材共 ${m.dur.toFixed(1)} 秒`}</label>` : ""}
+      </div>
+      ${isImg ? `<div class="sd-field">
+        <label>停留时长</label>
+        <div class="sd-status">图片素材 · 静止展示 ${need.toFixed(2)} 秒，不需要入出点</div>
+      </div>` : (s.black ? `<div class="sd-field">
+        <label>待补</label>
+        <div class="sd-status black">${esc(s.note || "还没写补什么")}</div>
+      </div>` : `<div class="sd-field">
+        <label>源起止（秒）· 至少需要 ${need.toFixed(2)} 秒</label>
+        <div class="row">
+          <input type="number" step="0.1" value="${srcIn.toFixed(1)}" data-f="src_in" data-n="${s.n}">
+          <span>→</span>
+          <input type="number" step="0.1" value="${(+(s.src_out || 0)).toFixed(1)}" data-f="src_out" data-n="${s.n}">
+        </div>
+      </div>`)}
+      <div class="sd-field">
+        <label>转场</label>
+        <select data-f="trans" data-n="${s.n}">
+          ${["硬切", "叠化", "推", "擦"].map(t => `<option${t === (s.trans || "硬切") ? " selected" : ""}>${t}</option>`).join("")}
+        </select>
+      </div>
+      <div class="sd-field">
+        <label>复检</label>
+        ${isImg
+          ? `<div class="sd-status">图片没有片段可播，直接看上面大图即可</div>`
+          : (s.black
+            ? `<div class="sd-status black">待补画面，暂无片段可播</div>`
+            : `<button class="gen alt" id="playClip" style="width:100%;padding:7px"${s.media ? "" : " disabled"}>播放这段 · ${need.toFixed(1)} 秒</button>`)}
+      </div>
+      ${s.black ? "" : `<div class="sd-field">
+        <label>状态</label>
+        <div class="sd-status${stClass}">${esc(stText)}</div>
+      </div>`}
+    </div>
+  </div>`;
+}
+
+async function patchShot(n, patch) {
+  const r = await fetch("/api/shots/update", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ n, patch })
+  }).then(x => x.json());
+  if (r.ok) { shotData = r; renderShots(r); }
+  else alert(r.msg || "保存失败");
+}
+
+/* 左栏选画面 */
+document.getElementById("shotNav").addEventListener("click", (ev) => {
+  const row = ev.target.closest("[data-shot]");
+  if (!row) return;
+  curShot = +row.dataset.shot;
+  renderShots(shotData);
+});
+
+/* 右栏操作 */
+document.getElementById("shotMain").addEventListener("click", async (ev) => {
+  const z = ev.target.closest("[data-zoom]");
+  if (z) {
+    document.getElementById("zoomImg").src = z.dataset.zoom;
+    document.getElementById("zoomMask").style.display = "flex";
+    return;
+  }
+  const go = ev.target.closest("[data-go]");
+  if (go) {
+    const items = (shotData && shotData.items) || [];
+    const t = items[items.findIndex(x => x.n === curShot) + (+go.dataset.go)];
+    if (t) { curShot = t.n; renderShots(shotData); }
+    return;
+  }
+  if (ev.target.closest("#pickBtn")) { openPicker(); return; }
+  const pl = ev.target.closest("#playClip");
+  if (pl) {
+    const s = (shotData.items || []).find(x => x.n === curShot);
+    if (!s || !s.media) return;
+    pl.textContent = "截取中…";
+    try {
+      const r = await fetch("/api/clip", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ media: s.media, in: s.src_in || 0, out: (s.src_in || 0) + s.dur })
+      }).then(x => x.json());
+      if (r.ok) {
+        document.getElementById("clipVideo").src = r.url;
+        document.getElementById("clipMask").style.display = "flex";
+        document.getElementById("clipVideo").play();
+      } else {
+        alert(r.msg || "截取失败");
+      }
+    } catch (e) {
+      alert("截取失败：" + e.message);
+    }
+    pl.textContent = `播放这段 · ${s.dur.toFixed(1)} 秒`;
+  }
+});
+
+document.getElementById("shotMain").addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (!el.dataset.f) return;
+  const numeric = el.dataset.f === "src_in" || el.dataset.f === "src_out";
+  patchShot(+el.dataset.n, { [el.dataset.f]: numeric ? parseFloat(el.value || 0) : el.value });
+});
+
+/* ---------- 素材选择器 ---------- */
+let pkKind = "all", pkKw = "";
+
+function openPicker() {
+  const vids = scanItems().filter(x => x.kind === "video" && x.verdict !== "drop");
+  const imgs = scanItems().filter(x => x.kind === "image" && x.verdict !== "drop");
+  pkKind = "all"; pkKw = "";
+  document.getElementById("pkShot").textContent = curShot;
+  document.getElementById("pkCount").textContent =
+    `${vids.length} 视频 · ${imgs.length} 图片`;
+  document.getElementById("pkSearch").value = "";
+  document.querySelectorAll(".pkf").forEach(b => b.classList.toggle("on", b.dataset.k === "all"));
+  renderPicker();
+  document.getElementById("picker").classList.add("on");
+  document.getElementById("pkSearch").focus();
+}
+
+function renderPicker() {
+  const s = (shotData.items || []).find(x => x.n === curShot);
+  const kw = pkKw.trim().toLowerCase();
+  const items = scanItems().filter(x =>
+    x.verdict !== "drop" && (pkKind === "all" || x.kind === pkKind) &&
+    (!kw || x.name.toLowerCase().includes(kw)))
+    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "video" ? -1 : 1));
+  document.getElementById("pkGrid").innerHTML = items.map(x => `
+    <div class="pk-card${s && x.name === s.media ? " on" : ""}" data-m="${esc(x.name)}">
+      ${x.sheet ? `<img src="/sheets/${x.sheet}" alt="">` : ""}
+      <div class="n" title="${esc(x.name)}">${esc(x.name)}</div>
+      <div class="d">${x.kind === "image" ? "图片" : `${x.dur.toFixed(1)}s`} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"}</div>
+    </div>`).join("") ||
+    `<div style="color:var(--faint);font-size:12px;padding:6px">没有匹配的素材</div>`;
+}
+
+document.getElementById("pkGrid").addEventListener("click", (ev) => {
+  const card = ev.target.closest("[data-m]");
+  if (!card) return;
+  const name = card.dataset.m;
+  const s = (shotData.items || []).find(x => x.n === curShot);
+  const m = shotMediaInfo(name);
+  document.getElementById("picker").classList.remove("on");
+
+  // 图片没有入出点，按画面时长静止展示
+  if (m && m.kind === "image") {
+    patchShot(curShot, { media: name, src_in: 0, src_out: +s.dur.toFixed(2) });
+    return;
+  }
+  // 视频：把起止点收进新素材范围内，保证够这一画面的时长
+  const mdur = m ? m.dur : s.dur + 1;
+  let tIn = 0.2;
+  let tOut = Math.min(mdur - 0.05, tIn + s.dur + 0.3);
+  if (tOut - tIn < s.dur) { tOut = mdur - 0.05; tIn = Math.max(0, tOut - s.dur - 0.2); }
+  patchShot(curShot, {
+    media: name,
+    src_in: +tIn.toFixed(2),
+    src_out: +tOut.toFixed(2)
+  });
+});
+
+document.querySelectorAll(".pkf").forEach(b => b.addEventListener("click", () => {
+  pkKind = b.dataset.k;
+  document.querySelectorAll(".pkf").forEach(x => x.classList.toggle("on", x === b));
+  renderPicker();
+}));
+document.getElementById("pkSearch").addEventListener("input", (e) => {
+  pkKw = e.target.value;
+  renderPicker();
+});
+document.getElementById("pkClose").addEventListener("click", () =>
+  document.getElementById("picker").classList.remove("on"));
+document.getElementById("picker").addEventListener("click", (ev) => {
+  if (ev.target.id === "picker") document.getElementById("picker").classList.remove("on");
+});
+
+document.getElementById("zoomMask").addEventListener("click", () => {
+  document.getElementById("zoomMask").style.display = "none";
+});
+
+/* 上下键切换画面 */
+document.addEventListener("keydown", (ev) => {
+  if (document.getElementById("tabShots").style.display === "none") return;
+  if (document.getElementById("picker").classList.contains("on")) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) return;
+  if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+  const items = (shotData && shotData.items) || [];
+  const t = items[items.findIndex(x => x.n === curShot) + (ev.key === "ArrowUp" ? -1 : 1)];
+  if (t) { ev.preventDefault(); curShot = t.n; renderShots(shotData); }
+});
+
+document.getElementById("buildShots").addEventListener("click", async () => {
+  const btn = document.getElementById("buildShots");
+  const old = (shotData && shotData.items) || [];
+  if (old.some(s => s.media)) {
+    if (!confirm("重新生成时间轴会清空已配好的素材，继续？")) return;
+  }
+  btn.disabled = true;
+  btn.textContent = "生成中…";
+  try {
+    const r = await fetch("/api/shots/build", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+    }).then(x => x.json());
+    if (r.ok) {
+      shotData = r;
+      curShot = 0;
+      renderShots(r);
+    } else {
+      document.getElementById("shotStat").textContent = r.msg || "生成失败";
+    }
+  } catch (e) {
+    document.getElementById("shotStat").textContent = "失败：" + e.message;
+  }
+  btn.disabled = false;
+  btn.textContent = "生成时间轴";
+});
+
+document.getElementById("clipMask").addEventListener("click", () => {
+  const v = document.getElementById("clipVideo");
+  v.pause();
+  document.getElementById("clipMask").style.display = "none";
+});
+
+/* ---------- 成片 ---------- */
+let rPoll = null;
+
+async function loadRender() {
+  const o = await fetch("/api/render/options", { cache: "no-store" }).then(r => r.json());
+  const bgm = document.getElementById("rBgm");
+  if (!bgm.dataset.filled) {
+    bgm.innerHTML = `<option value="">无 BGM</option>` +
+      (o.bgm.length
+        ? o.bgm.map(b => `<option value="${esc(b.path)}">${esc(b.name)}</option>`).join("")
+        : `<option value="" disabled>（把曲子放 workbench/bgm/ 下）</option>`);
+    bgm.dataset.filled = "1";
+  }
+  const s = await fetch("/api/render/status", { cache: "no-store" }).then(r => r.json());
+  if (!s.url && o.out) s.url = o.out;   // 服务重启后仍能认到上次的成片
+  if (s.url && !document.getElementById("rVideo").src) {
+    document.getElementById("rVideo").src = s.url;
+  }
+  paintRender(s);
+  if (s.running) startPoll();
+  loadSubStyle();
+}
+
+function paintRender(s) {
+  const el = document.getElementById("rStat");
+  if (s.running) {
+    el.innerHTML = `<b>${s.stage === "subs" ? "叠字幕" : "切画面"}</b> · ${esc(s.msg || "运行中")}`;
+  } else if (s.stage === "error") {
+    el.innerHTML = `<span class="warn">失败：${esc(s.error || "未知错误")}</span>`;
+  } else if (s.url) {
+    el.innerHTML = `成片已就绪 · ${esc(s.at || "")}`;
+  }
+}
+
+function startPoll() {
+  if (rPoll) return;
+  rPoll = setInterval(async () => {
+    const s = await fetch("/api/render/status", { cache: "no-store" }).then(r => r.json());
+    paintRender(s);
+    if (!s.running) {
+      clearInterval(rPoll); rPoll = null;
+      if (s.url) {
+        const v = document.getElementById("rVideo");
+        v.src = s.url; v.load();
+      }
+      document.getElementById("renderBtn").disabled = false;
+      document.getElementById("renderBtn").textContent = "重新生成";
+    }
+  }, 1200);
+}
+
+document.getElementById("renderBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("renderBtn");
+  btn.disabled = true;
+  btn.textContent = "渲染中…";
+  const body = {
+    subs: document.getElementById("rSubs").checked,
+    res: +document.getElementById("rRes").value,
+    bgm: document.getElementById("rBgm").value,
+    cover: document.getElementById("rCover").checked,
+    cover_dur: +document.getElementById("rCoverDur").value
+  };
+  if (body.cover && !coverExported) {
+    document.getElementById("rStat").innerHTML =
+      `<span class="warn">还没导出封面，这次会跳过片头（先到「6 · 封面」点导出）</span>`;
+  }
+  try {
+    const r = await fetch("/api/render", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(x => x.json());
+    if (!r.ok) throw new Error(r.msg || "启动失败");
+    startPoll();
+  } catch (e) {
+    document.getElementById("rStat").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    btn.disabled = false;
+    btn.textContent = "生成预览";
+  }
+});
+
+/* ---------- 字幕样式 ---------- */
+let subStyle = null, sTimer = null, sSave = null;
+
+async function loadSubStyle() {
+  const d = await fetch("/api/subtitle/style", { cache: "no-store" }).then(r => r.json());
+  const f = document.getElementById("sFont");
+  if (!f.dataset.filled) {
+    f.innerHTML = d.fonts.map(n => `<option>${esc(n)}</option>`).join("");
+    f.dataset.filled = "1";
+  }
+  subStyle = d.style;
+  paintStyle(d.style);
+  refreshSample();
+}
+
+function setR(id, v, labelId) {
+  document.getElementById(id).value = v;
+  document.getElementById(labelId).textContent = v;
+}
+
+function paintStyle(st) {
+  document.getElementById("sFont").value = st.font;
+  setR("sSize", st.size, "sSizeV");
+  document.getElementById("sColor").value = st.color;
+  document.getElementById("sOutlineOn").checked = !!st.outline.on;
+  document.getElementById("sOutlineColor").value = st.outline.color;
+  setR("sOutlineW", st.outline.width, "sOutlineWV");
+  document.getElementById("sShadowOn").checked = !!st.shadow.on;
+  document.getElementById("sShadowColor").value = st.shadow.color;
+  setR("sShadowAlpha", Math.round((st.shadow.alpha || 0) * 100), "sShadowAlphaV");
+  setR("sShadowDist", st.shadow.distance, "sShadowDistV");
+  setR("sShadowBlur", st.shadow.blur, "sShadowBlurV");
+  document.getElementById("sBgOn").checked = !!st.background.on;
+  document.getElementById("sBgColor").value = st.background.color;
+  setR("sBgAlpha", Math.round((st.background.alpha || 0) * 100), "sBgAlphaV");
+  setR("sBgRadius", st.background.radius, "sBgRadiusV");
+  setR("sMargin", st.margin, "sMarginV");
+  document.querySelectorAll("#sPos button").forEach(b =>
+    b.classList.toggle("on", b.dataset.p === st.position));
+}
+
+function collectStyle() {
+  const g = id => document.getElementById(id).value;
+  const on = id => document.getElementById(id).checked;
+  return {
+    font: g("sFont"), bold: true,
+    size: +g("sSize"), color: g("sColor"),
+    line_gap: (subStyle && subStyle.line_gap) || 1.32,
+    outline: { on: on("sOutlineOn"), color: g("sOutlineColor"), width: +g("sOutlineW") },
+    shadow: { on: on("sShadowOn"), color: g("sShadowColor"),
+              alpha: (+g("sShadowAlpha")) / 100, distance: +g("sShadowDist"),
+              angle: 90, blur: +g("sShadowBlur") },
+    background: { on: on("sBgOn"), color: g("sBgColor"),
+                  alpha: (+g("sBgAlpha")) / 100, radius: +g("sBgRadius"),
+                  pad_x: 20, pad_y: 10 },
+    position: (document.querySelector("#sPos button.on") || { dataset: {} }).dataset.p || "bottom",
+    margin: +g("sMargin")
+  };
+}
+
+async function refreshSample() {
+  const img = document.getElementById("sPreview");
+  const req = +document.getElementById("sSize").value;
+  try {
+    const r = await fetch("/api/subtitle/sample", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ style: collectStyle() })
+    });
+    if (!r.ok) return;
+    const blob = await r.blob();
+    if (img.dataset.u) URL.revokeObjectURL(img.dataset.u);
+    const u = URL.createObjectURL(blob);
+    img.dataset.u = u;
+    img.src = u;
+    // 长句两行塞不下会自动缩字号，把实际值标出来，免得以为滑块失灵
+    const used = +(r.headers.get("X-Sub-Size") || req);
+    const el = document.getElementById("sActual");
+    el.textContent = used < req
+      ? `实际渲染 ${used} 号（这一句长，自动缩小了 ${req - used} 号）`
+      : "";
+  } catch (e) { /* 样张失败不打断操作 */ }
+}
+
+function onStyleInput() {
+  document.getElementById("sHint").textContent = "预览中…";
+  clearTimeout(sTimer);
+  sTimer = setTimeout(async () => {
+    await refreshSample();
+    document.getElementById("sHint").textContent = "改动实时预览";
+  }, 260);
+  clearTimeout(sSave);
+  sSave = setTimeout(() => {
+    fetch("/api/subtitle/style", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ style: collectStyle() })
+    });
+  }, 900);
+}
+
+document.getElementById("rInfo").addEventListener("input", (ev) => {
+  const map = { sSize: "sSizeV", sOutlineW: "sOutlineWV", sShadowAlpha: "sShadowAlphaV",
+                sShadowDist: "sShadowDistV", sShadowBlur: "sShadowBlurV",
+                sBgAlpha: "sBgAlphaV", sBgRadius: "sBgRadiusV", sMargin: "sMarginV" };
+  const l = map[ev.target.id];
+  if (l) document.getElementById(l).textContent = ev.target.value;
+  onStyleInput();
+});
+
+document.getElementById("sPos").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-p]");
+  if (!b) return;
+  document.querySelectorAll("#sPos button").forEach(x => x.classList.toggle("on", x === b));
+  onStyleInput();
+});
+
+document.getElementById("sReset").addEventListener("click", async () => {
+  const r = await fetch("/api/subtitle/style", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reset: true })
+  }).then(x => x.json());
+  if (r.ok) { subStyle = r.style; paintStyle(r.style); refreshSample(); }
+});
+
+/* ---------- 素材描述 ---------- */
+let descData = null, descSaveTimer = null;
+
+function copyText(txt) {
+  const legacy = () => {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  };
+  // 点击事件里同步执行 execCommand 最稳，剪贴板 API 在 iframe 里常被权限策略拦
+  if (legacy()) return Promise.resolve(true);
+  if (navigator.clipboard) {
+    return navigator.clipboard.writeText(txt).then(() => true).catch(() => false);
+  }
+  return Promise.resolve(false);
+}
+
+function paintDescStat(d) {
+  const el = document.getElementById("descStat");
+  if (!d || !d.total) {
+    el.textContent = "还没有素材。先到第 4 步填目录并扫描。";
+    return;
+  }
+  let s = `共 ${d.total} 条 · 已描述 ${d.done} · 待描述 ${d.todo}`;
+  if (d.orphan && d.orphan.length) s += ` · 孤儿 ${d.orphan.length}`;
+  el.textContent = s;
+}
+
+function descCard(x) {
+  const st = x.status === "done"
+    ? '<span class="dtag done">已描述</span>'
+    : '<span class="dtag todo">待描述</span>';
+  const orient = x.h > x.w ? "竖" : "横";
+  const spec = x.kind === "image"
+    ? `${orient}图 · ${x.w}×${x.h}`
+    : `${x.dur ? x.dur.toFixed(1) + "s" : "?"} · ${x.w}×${x.h} ${orient}`;
+  return `<div class="dcard" data-name="${esc(x.name)}">
+    <div class="dthumb">${x.sheet ? `<img src="/sheets/${esc(x.sheet)}" alt="" loading="lazy">` : ""}</div>
+    <div class="dbody">
+      <div class="dhead"><span class="dname" title="${esc(x.file || x.name)}">${esc(x.name)}</span>${st}</div>
+      <div class="dmeta">${spec}${x.note ? " · " + esc(x.note) : ""}</div>
+      <textarea class="dwhat" placeholder="拍的是什么：具体的人、物、地、动作">${esc(x.what || "")}</textarea>
+      <input class="dfit" placeholder="能配什么文案，逗号分隔" value="${esc((x.fit || []).join("，"))}">
+      <input class="dnote" placeholder="画质/遮挡备注（可选）" value="${esc(x.dnote || "")}">
+    </div>
+  </div>`;
+}
+
+function renderDesc(d) {
+  const f = document.getElementById("descFilter").value;
+  const kw = document.getElementById("descSearch").value.trim().toLowerCase();
+  const rows = (d.items || []).filter(x => {
+    if (f === "todo" && x.status !== "todo") return false;
+    if (f === "done" && x.status !== "done") return false;
+    if (f === "note" && !(x.dnote || "").trim()) return false;
+    if (kw && !(x.name || "").toLowerCase().includes(kw)) return false;
+    return true;
+  });
+  document.getElementById("descGrid").innerHTML = rows.length
+    ? rows.map(descCard).join("")
+    : `<div style="color:var(--faint);font-size:12px;padding:8px">没有符合条件的素材</div>`;
+}
+
+async function loadDesc(silent) {
+  try {
+    const d = await fetch("/api/media/desc", { cache: "no-store" }).then(r => r.json());
+    descData = d;
+    paintDescStat(d);
+    const f = document.getElementById("descFilter");
+    if (d.todo === 0 && f.value === "todo") f.value = "all";   // 全写完了就别停在空列表
+    const grid = document.getElementById("descGrid");
+    if (silent && grid.contains(document.activeElement)) return;   // 正在编辑就不重绘
+    renderDesc(d);
+  } catch (e) {
+    if (!silent) document.getElementById("descStat").textContent = "读取失败：" + e.message;
+  }
+}
+
+async function saveDescCard(card) {
+  const body = {
+    name: card.dataset.name,
+    what: card.querySelector(".dwhat").value,
+    fit: card.querySelector(".dfit").value,
+    dnote: card.querySelector(".dnote").value
+  };
+  try {
+    await fetch("/api/media/desc", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(r => r.json());
+    const done = !!body.what.trim();
+    const tag = card.querySelector(".dtag");
+    tag.className = "dtag " + (done ? "done" : "todo");
+    tag.textContent = done ? "已描述" : "待描述";
+    if (descData) {
+      const it = (descData.items || []).find(x => x.name === body.name);
+      if (it) {
+        it.what = body.what;
+        it.fit = body.fit.split(/[，,]/).map(s => s.trim()).filter(Boolean);
+        it.dnote = body.dnote;
+        it.status = done ? "done" : "todo";
+      }
+      descData.done = (descData.items || []).filter(x => x.status === "done").length;
+      descData.todo = descData.total - descData.done;
+      paintDescStat(descData);
+    }
+  } catch (e) { /* 下次轮询会纠正 */ }
+}
+
+document.getElementById("descGrid").addEventListener("input", (ev) => {
+  const card = ev.target.closest(".dcard");
+  if (!card) return;
+  clearTimeout(descSaveTimer);
+  descSaveTimer = setTimeout(() => saveDescCard(card), 700);
+});
+
+document.getElementById("descFilter").addEventListener("change", () => descData && renderDesc(descData));
+document.getElementById("descSearch").addEventListener("input", () => descData && renderDesc(descData));
+document.getElementById("descReload").addEventListener("click", () => loadDesc());
+
+document.getElementById("descCopy").addEventListener("click", async () => {
+  const d = descData || {};
+  const n = d.todo || 0;
+  const txt = n
+    ? `给工作台的素材写描述：还有 ${n} 条待描述。请用 read_media 看四宫格图，再用 write_media_desc 写回 what、fit、note。`
+    : `工作台的素材描述已经写完（共 ${d.total || 0} 条），请抽查有没有写错的。`;
+  const ok = await copyText(txt);
+  document.getElementById("descHint").innerHTML = ok
+    ? "已复制。粘贴到对话框发给 AI 就行，写完点「刷新」。"
+    : `浏览器拦了自动复制，请手动选中这句：<br><code style="user-select:all">${esc(txt)}</code>`;
+});
+
+setInterval(() => {
+  const box = document.getElementById("tabDesc");
+  if (box.style.display !== "none" && !document.hidden) loadDesc(true);
+}, 5000);
+
+/* ---------- 封面 ---------- */
+let coverConf = null, coverImages = [], coverTimer = null, cpKind = "all", cpKw = "";
+let coverExported = false;
+
+async function loadCover() {
+  const d = await fetch("/api/cover/config", { cache: "no-store" }).then(r => r.json());
+  coverImages = d.images || [];
+  const f = document.getElementById("cFont");
+  if (!f.dataset.filled) {
+    f.innerHTML = d.fonts.map(n => `<option>${esc(n)}</option>`).join("");
+    f.dataset.filled = "1";
+  }
+  coverConf = d.conf;
+  coverExported = !!d.exported;
+  paintCover(d.conf);
+  if (d.conf.image) refreshCover();
+  else document.getElementById("coverStat").textContent = "先点「换素材」选一张图";
+}
+
+function paintCover(c) {
+  const g = id => document.getElementById(id);
+  g("coverPick2").textContent = c.image ? (c.image.length > 22 ? c.image.slice(0, 20) + "…" : c.image) : "选择 ›";
+  g("cFx").value = Math.round((c.focus.x || 0.5) * 100);
+  g("cFxV").textContent = g("cFx").value;
+  g("cFy").value = Math.round((c.focus.y || 0.5) * 100);
+  g("cFyV").textContent = g("cFy").value;
+  g("cZoom").value = Math.round((c.focus.zoom || 1) * 100);
+  g("cZoomV").textContent = g("cZoom").value;
+  g("cTitle").value = c.title.text;
+  g("cTitleSize").value = c.title.size;
+  g("cTitleSizeV").textContent = c.title.size;
+  g("cFont").value = c.title.family;
+  const grad = (c.title.gradient || "").split(",");
+  g("cGradOn").checked = !!(c.title.gradient || "").trim();
+  g("cGrad1").value = (grad[0] || "#FFE9A8").trim();
+  g("cGrad2").value = (grad[1] || c.title.color || "#FFB020").trim();
+  g("cStroke").value = c.title.stroke;
+  g("cStrokeV").textContent = c.title.stroke;
+  g("cStrokeColor").value = c.title.stroke_color;
+  const sh = c.title.shadow || {};
+  g("cShadowOn").checked = sh.on !== false;
+  g("cShadowColor").value = sh.color || "#000000";
+  g("cShadowAlpha").value = Math.round((sh.alpha == null ? 0.62 : sh.alpha) * 100);
+  g("cShadowAlphaV").textContent = g("cShadowAlpha").value;
+  g("cShadowDist").value = sh.distance == null ? 18 : sh.distance;
+  g("cShadowDistV").textContent = g("cShadowDist").value;
+  g("cShadowBlur").value = sh.blur == null ? 22 : sh.blur;
+  g("cShadowBlurV").textContent = g("cShadowBlur").value;
+  g("cSub").value = c.subtitle.text;
+  g("cSubSize").value = c.subtitle.size;
+  g("cSubSizeV").textContent = c.subtitle.size;
+  g("cBadgeOn").checked = !!c.badge.on;
+  g("cBadge").value = c.badge.text || "";
+  g("cBadgeSize").value = c.badge.size || 32;
+  g("cBadgeSizeV").textContent = g("cBadgeSize").value;
+  g("cScrim").value = Math.round((c.scrim.alpha || 0) * 100);
+  g("cScrimV").textContent = g("cScrim").value;
+  g("cScrimStart").value = Math.round((c.scrim.start || 0) * 100);
+  g("cScrimStartV").textContent = g("cScrimStart").value;
+  g("cMargin").value = c.margin;
+  g("cMarginV").textContent = c.margin;
+}
+
+function collectCover() {
+  const g = id => document.getElementById(id).value;
+  const on = id => document.getElementById(id).checked;
+  return {
+    image: (coverConf && coverConf.image) || "",
+    template: "left_bottom",
+    src_ts: (coverConf && coverConf.src_ts) || 0.3,
+    focus: { x: +g("cFx") / 100, y: +g("cFy") / 100, zoom: +g("cZoom") / 100 },
+    title: {
+      text: g("cTitle"), size: +g("cTitleSize"), family: g("cFont"),
+      color: g("cGrad1"), line_gap: 1.14,
+      stroke: +g("cStroke"), stroke_color: g("cStrokeColor"),
+      gradient: on("cGradOn") ? `${g("cGrad1")},${g("cGrad2")}` : "",
+      shadow: {
+        on: on("cShadowOn"), color: g("cShadowColor"),
+        alpha: (+g("cShadowAlpha")) / 100, distance: +g("cShadowDist"),
+        angle: 90, blur: +g("cShadowBlur")
+      }
+    },
+    subtitle: {
+      text: g("cSub"), size: +g("cSubSize"), family: "微软雅黑",
+      color: "#E9EEF6", stroke: 0, stroke_color: "#000000"
+    },
+    badge: { on: on("cBadgeOn"), text: g("cBadge"), size: +g("cBadgeSize"),
+             color: "#0B0B0B", bg: "#FFC24B" },
+    scrim: { on: true, alpha: +g("cScrim") / 100, start: +g("cScrimStart") / 100 },
+    margin: +g("cMargin")
+  };
+}
+
+async function refreshCover() {
+  const img = document.getElementById("coverPreview");
+  const conf = collectCover();
+  if (!conf.image) return;
+  coverConf = { ...coverConf, ...conf };
+  try {
+    const r = await fetch("/api/cover/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conf })
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      document.getElementById("coverStat").innerHTML = `<span class="warn">${esc(e.msg || "渲染失败")}</span>`;
+      return;
+    }
+    const blob = await r.blob();
+    if (img.dataset.u) URL.revokeObjectURL(img.dataset.u);
+    const u = URL.createObjectURL(blob);
+    img.dataset.u = u;
+    img.src = u;
+    document.getElementById("coverStat").textContent = `9:16 · 1080×1920 · ${conf.image}`;
+  } catch (e) { /* 忽略 */ }
+}
+
+function onCoverInput() {
+  clearTimeout(coverTimer);
+  coverTimer = setTimeout(refreshCover, 240);
+}
+
+document.getElementById("coverPanel").addEventListener("input", (ev) => {
+  const map = { cFx: "cFxV", cFy: "cFyV", cZoom: "cZoomV", cTitleSize: "cTitleSizeV",
+                cStroke: "cStrokeV", cSubSize: "cSubSizeV", cScrim: "cScrimV",
+                cScrimStart: "cScrimStartV", cMargin: "cMarginV", cBadgeSize: "cBadgeSizeV",
+                cShadowAlpha: "cShadowAlphaV", cShadowDist: "cShadowDistV",
+                cShadowBlur: "cShadowBlurV" };
+  const l = map[ev.target.id];
+  if (l) document.getElementById(l).textContent = ev.target.value;
+  onCoverInput();
+});
+
+document.getElementById("coverExport").addEventListener("click", async () => {
+  const r = await fetch("/api/cover/export", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conf: collectCover() })
+  }).then(x => x.json());
+  if (r.ok) {
+    coverExported = true;
+    document.getElementById("rCover").checked = true;
+    document.getElementById("coverStat").innerHTML =
+      `已保存 · 成片片头会用这张 · <a href="${r.url}" target="_blank" style="color:var(--accent)">查看</a>`;
+  } else {
+    document.getElementById("coverStat").innerHTML = `<span class="warn">${esc(r.msg)}</span>`;
+  }
+});
+
+/* 封面素材选择器 */
+function openCoverPicker() {
+  if (!coverImages.length) return;
+  document.getElementById("cpCount").textContent = `${coverImages.length} 条素材`;
+  document.getElementById("cpSearch").value = "";
+  cpKind = "all"; cpKw = "";
+  document.querySelectorAll("#cpicker .pkf").forEach(b => b.classList.toggle("on", b.dataset.k === "all"));
+  renderCoverPicker();
+  document.getElementById("cpicker").classList.add("on");
+}
+
+function renderCoverPicker() {
+  const kw = cpKw.trim().toLowerCase();
+  const items = coverImages
+    .filter(x => (cpKind === "all" || x.kind === cpKind) && (!kw || x.name.toLowerCase().includes(kw)))
+    .sort((a, b) => (b.h > b.w) - (a.h > a.w));   // 竖构图排前面
+  document.getElementById("cpGrid").innerHTML = items.map(x => `
+    <div class="pk-card${coverConf && x.name === coverConf.image ? " on" : ""}" data-m="${esc(x.name)}">
+      ${x.sheet ? `<img src="/sheets/${x.sheet}" alt="">` : ""}
+      <div class="n" title="${esc(x.name)}">${esc(x.name)}</div>
+      <div class="d">${x.kind === "image" ? "图片" : x.dur.toFixed(1) + "s"} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"}</div>
+    </div>`).join("") || `<div style="color:var(--faint);font-size:12px;padding:6px">没有匹配的素材</div>`;
+}
+
+document.getElementById("cpGrid").addEventListener("click", (ev) => {
+  const card = ev.target.closest("[data-m]");
+  if (!card) return;
+  coverConf = { ...(coverConf || {}), image: card.dataset.m };
+  document.getElementById("cpicker").classList.remove("on");
+  paintCover({ ...collectCover(), image: card.dataset.m });
+  refreshCover();
+});
+
+document.querySelectorAll("#cpicker .pkf").forEach(b => b.addEventListener("click", () => {
+  cpKind = b.dataset.k;
+  document.querySelectorAll("#cpicker .pkf").forEach(x => x.classList.toggle("on", x === b));
+  renderCoverPicker();
+}));
+document.getElementById("cpSearch").addEventListener("input", (e) => {
+  cpKw = e.target.value;
+  renderCoverPicker();
+});
+document.getElementById("cpClose").addEventListener("click", () =>
+  document.getElementById("cpicker").classList.remove("on"));
+document.getElementById("cpicker").addEventListener("click", (ev) => {
+  if (ev.target.id === "cpicker") document.getElementById("cpicker").classList.remove("on");
+});
+document.getElementById("coverPick").addEventListener("click", openCoverPicker);
+document.getElementById("coverPick2").addEventListener("click", openCoverPicker);
+
+/* ---------- 启动 ---------- */
+(async () => {
+  const [d, v] = await Promise.all([
+    fetch("/api/doc", { cache: "no-store" }).then(r => r.json()),
+    fetch("/api/voices").then(r => r.json())
+  ]);
+  ta.value = d.text || "";
+  stats();
+  mark(false, d.saved_at ? "已保存 " + d.saved_at.slice(11, 19) : "还没内容");
+  voices = v.voices;
+  if (!picked || !voices.find(x => x.id === picked)) picked = v.default || voices[0].id;
+  renderVoices();
+  ta.focus();
+
+  // 先取扫描结果（分镜页要用它查缩略图），再切 tab
+  try {
+    const s = await fetch("/api/scan/status", { cache: "no-store" }).then(r => r.json());
+    if (s.dir) document.getElementById("srcDir").value = s.dir;
+    if (s.items && s.items.length) lastScan = s;
+  } catch (e) { /* 忽略 */ }
+
+  // 预取封面保存状态，避免成片页误报“还没导出封面”
+  fetch("/api/cover/config", { cache: "no-store" })
+    .then(r => r.json())
+    .then(d => { coverExported = !!d.exported; })
+    .catch(() => {});
+
+  if (location.hash === "#media") {
+    document.querySelector('[data-tab="media"]').click();
+  } else if (location.hash === "#shots") {
+    document.querySelector('[data-tab="shots"]').click();
+  } else if (location.hash === "#render") {
+    document.querySelector('[data-tab="render"]').click();
+  } else if (location.hash === "#desc") {
+    document.querySelector('[data-tab="desc"]').click();
+  } else if (location.hash === "#cover") {
+    document.querySelector('[data-tab="cover"]').click();
+  }
+})();
+</script>
+</body>
+</html>

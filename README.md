@@ -1,0 +1,129 @@
+# 混剪工作台 · mixcut-workbench
+
+文案到竖屏成片的本地工作台：文案 → 口播 → 素材扫描 → 素材描述 → 分镜 → 封面 → 成片。
+
+渲染全部由本地代码完成（Pillow + ffmpeg），不依赖剪映工程。AI 只参与两个环节：
+看素材缩略图写语义描述、按描述给分镜配素材，通过 MCP 工具读写。
+
+## 环境要求
+
+| 项 | 要求 |
+|---|---|
+| 系统 | Windows 10/11（依赖系统字体与 Media Foundation 编码） |
+| Python | 3.10+ |
+| ffmpeg | 需要 `ffmpeg` 和 `ffprobe`，装剪映自带一份，或自行安装完整版并加入 PATH |
+| 网络 | 仅「生成口播」需要联网（edge-tts），其余离线 |
+
+ffmpeg 不在 PATH 时用环境变量指定：
+
+```bat
+set FFMPEG=C:\ffmpeg\bin\ffmpeg.exe
+set FFPROBE=C:\ffmpeg\bin\ffprobe.exe
+```
+
+## 安装与启动
+
+```bat
+git clone https://github.com/jianghai-q/mixcut-workbench.git
+cd mixcut-workbench
+pip install -r requirements.txt
+python server.py
+```
+
+终端打印 `READY http://127.0.0.1:8780` 后打开该地址。8780 被占用会自动顺延。
+
+## 页面流程
+
+| 页签 | 做什么 |
+|---|---|
+| 1 · 文案与口播 | 贴文案、选音色、生成口播、拆短句、算时码 |
+| 4 · 素材 | 填素材目录绝对路径，扫描出清单与四宫格缩略图 |
+| 5 · 素材描述 | 每条素材的 what / fit / note，可筛选、可编辑 |
+| 6 · 分镜 | 生成时间轴，再按素材描述配素材 |
+| 7 · 封面 | 调标题与阴影，保存为 `out/cover.png` |
+| 8 · 成片 | 叠字幕、混口播与 BGM、可选封面片头，输出 1080×1920 |
+
+## MCP
+
+`mcp_server.py` 是标准 MCP 服务，暴露 6 个工具：
+
+| 工具 | 作用 |
+|---|---|
+| `read_workbench` | 读文案与逐句表 |
+| `fill_scenes` | 批量写每句的画面内容与素材线索 |
+| `read_media` | 列出素材与四宫格缩略图路径，`only_missing` 只取未写的 |
+| `write_media_desc` | 写素材描述 `{name, what, fit, note}` |
+| `read_shots` | 读分镜表与素材索引 |
+| `fill_shots` | 给分镜配素材 `{n, media, src_in, note, trans}` |
+
+配置示例（Claude Desktop `claude_desktop_config.json`，WorkBuddy 写 `~/.workbuddy/mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "mixcut-workbench": {
+      "command": "python",
+      "args": ["C:/path/to/mixcut-workbench/mcp_server.py"]
+    }
+  }
+}
+```
+
+## 数据与代码分离
+
+仓库只含代码。以下为本地运行时数据，已写入 `.gitignore`，`git pull` 不会覆盖：
+
+```
+doc.txt  sentences.json  shots.json  scan_result.json  media_index.json
+media_cache.json  cover_config.json  subtitle_style.json
+out/  audio/  segs/  clips/  sheets/  subs_png/  _tmp/  bgm/
+```
+
+换机器时把这些一起拷过去即可接着做。
+
+## 更新
+
+```bat
+git pull --ff-only
+pip install -r requirements.txt
+```
+
+重启 `server.py` 生效。或直接运行 `python update.py`，它做同样两件事，不触碰数据文件。
+
+## 版本
+
+版本见 `VERSION`，变更见 `CHANGELOG.md`。语义化版本：
+
+- 修 bug、不动数据结构：`0.1.x`
+- 加功能、结构向后兼容：`0.x.0`
+- 结构不兼容：升主版本，`CHANGELOG.md` 写迁移说明
+
+## 目录结构
+
+```
+server.py        本地 HTTP 服务与页面接口
+index.html       全部前端（单文件）
+render.py        成片合成：单趟 filter_complex + 字幕 + 混音
+media.py         素材扫描、探测、抽帧、分镜切分与校验
+subs.py          句子断行与时间轴
+subimg.py        字幕渲染（颜色/描边/阴影/背景）
+cover.py         封面渲染（模板、渐变字、阴影、角标）
+mcp_server.py    MCP 服务
+update.py        拉取更新并检查依赖
+```
+
+## 常见问题
+
+**提示「没找到 ffmpeg / ffprobe」**
+装完整版 ffmpeg 并加入 PATH，或设 `FFMPEG` / `FFPROBE`。
+
+**编码器报错**
+`render.py` 启动时实测 `h264_nvenc → qsv → amf → libx264 → h264_mf`，用第一个可用的。
+全都失败就换带 libx264 的完整版 ffmpeg。
+
+**竖拍视频被当成横屏**
+依赖 `pymediainfo` 读旋转角；装不上时用完整版 ffprobe，或先把素材转正。
+
+## 许可
+
+暂未声明开源许可证，公开可读，使用前请联系作者。
