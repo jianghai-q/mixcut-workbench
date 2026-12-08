@@ -16,6 +16,16 @@ OUT = os.path.join(BASE, "subs_png")
 STYLE_FILE = os.path.join(BASE, "subtitle_style.json")
 FONT_DIR = "C:/Windows/Fonts"
 
+
+def configure(out_dir=None, style_file=None):
+    """绑定当前项目的字幕目录与样式文件（一个项目一套样式）"""
+    global OUT, STYLE_FILE
+    if out_dir:
+        OUT = out_dir
+    if style_file:
+        STYLE_FILE = style_file
+    return {"out": OUT, "style": STYLE_FILE}
+
 # 断行基准：字号 54 时每行最多 15 格（1 格 ≈ 1 个汉字宽），约 810px，两侧各留 135px
 BASE_SIZE = 54
 BASE_W = 15.5
@@ -64,6 +74,7 @@ def load_style():
 
 
 def save_style(style):
+    os.makedirs(os.path.dirname(STYLE_FILE), exist_ok=True)
     with open(STYLE_FILE, "w", encoding="utf-8") as f:
         json.dump(style, f, ensure_ascii=False, indent=1)
 

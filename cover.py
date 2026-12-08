@@ -14,9 +14,25 @@ from subimg import FONTS, hex_rgba
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 CONF = os.path.join(BASE, "cover_config.json")
+SCAN_FILE = os.path.join(BASE, "scan_result.json")
+OUT_DIR = os.path.join(BASE, "out")
+SRC_CACHE = os.path.join(OUT_DIR, "cover_src")
 FONT_DIR = "C:/Windows/Fonts"
 
 W, H = 1080, 1920
+
+
+def configure(scan_file=None, out_dir=None, conf_file=None):
+    """绑定当前库/项目的路径。库按库走，封面配置与成品跟项目走。"""
+    global SCAN_FILE, OUT_DIR, SRC_CACHE, CONF
+    if scan_file:
+        SCAN_FILE = scan_file
+    if out_dir:
+        OUT_DIR = out_dir
+        SRC_CACHE = os.path.join(out_dir, "cover_src")
+    if conf_file:
+        CONF = conf_file
+    return {"scan": SCAN_FILE, "out": OUT_DIR, "conf": CONF}
 
 
 def load_font(family, size, bold=True):
@@ -59,6 +75,7 @@ def load_conf():
 
 
 def save_conf(c):
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
     with open(CONF, "w", encoding="utf-8") as f:
         json.dump(c, f, ensure_ascii=False, indent=1)
 
@@ -223,13 +240,12 @@ def tpl_left_bottom(canvas, conf):
 
 TEMPLATES = {"left_bottom": tpl_left_bottom}
 
-SRC_CACHE = os.path.join(BASE, "out", "cover_src")
-
-
 def resolve_source(name, ts_frac=0.3):
     """素材可以是图片，也可以是视频——视频按时间比例抽一帧当封面底图"""
     import json as _json
-    with open(os.path.join(BASE, "scan_result.json"), encoding="utf-8") as f:
+    if not os.path.exists(SCAN_FILE):
+        raise ValueError("素材清单还没生成，请先到第 4 步扫描素材")
+    with open(SCAN_FILE, encoding="utf-8") as f:
         scan = {x["name"]: x for x in (_json.load(f).get("items") or [])}
     m = scan.get(name)
     if not m:
@@ -272,7 +288,7 @@ if __name__ == "__main__":
     c = load_conf()
     if len(sys.argv) > 1:
         c["image"] = sys.argv[1]
-    out = os.path.join(BASE, "out", "cover.png")
+    out = os.path.join(OUT_DIR, "cover.png")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     render_conf(c).save(out)
     print("已生成", out)

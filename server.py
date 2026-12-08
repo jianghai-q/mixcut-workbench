@@ -44,6 +44,14 @@ def reload_paths():
     SAMPLE_META = os.path.join(OUT, "_sample.json")
     for d in (AUDIO, CLIPS, OUT, SHEETS):
         os.makedirs(d, exist_ok=True)
+    import cover as _cover      # 封面：素材跟库、配置与成品跟项目
+    _cover.configure(SCAN_FILE, OUT, store.proj_file(proj["id"], "cover_config.json"))
+    import subimg as _subimg    # 字幕样式：一个项目一套
+    _subimg.configure(store.proj_file(proj["id"], "subs_png"),
+                      store.proj_file(proj["id"], "subtitle_style.json"))
+    # media 模块的默认路径也跟库走，避免扫描/索引写回工作台根目录
+    media.INDEX_FILE = DESC_FILE
+    media.CACHE_FILE = store.lib_file(lib["id"], "media_cache.json")
 
 SCAN = {"running": False, "total": 0, "done": 0, "items": [],
         "error": "", "dir": "", "aspect": "portrait"}
@@ -569,7 +577,10 @@ class H(BaseHTTPRequestHandler):
         elif p.startswith("/out/"):
             fp = os.path.join(OUT, os.path.basename(p))
             if os.path.exists(fp):
-                self._audio(fp, "video/mp4")
+                ext = os.path.splitext(fp)[1].lower()
+                ctype = {".png": "image/png", ".jpg": "image/jpeg",
+                         ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext, "video/mp4")
+                self._audio(fp, ctype)
             else:
                 self._json({"error": "not found"}, 404)
         elif p == "/api/render/status":

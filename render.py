@@ -444,6 +444,8 @@ def main():
     if not a.no_subs:
         import subs as subsmod
         import subimg
+        subimg.configure(os.path.join(BASE, "subs_png"),
+                         os.path.join(BASE, "subtitle_style.json"))
         sents = subsmod.group_sentences(shots)
         st = subimg.load_style()
         if a.size:
