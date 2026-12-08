@@ -90,12 +90,13 @@ TOOLS = [
     {
         "name": "read_media",
         "description": (
-            "列出素材清单（视频和图片都算素材），用于写语义索引。返回文件名、类型、规格、时长、"
-            "以及**缩略图的绝对路径**——你必须打开那张图看一眼，再写描述。\n"
-            "视频的缩略图是 2×2 四宫格，顺序为：左上、右上、左下、右下，分别对应视频 10% / 35% / 60% / 85% "
-            "时间点，四格连起来就能判断拍的是什么、机位是固定还是移动；图片的缩略图就是那图片本身。\n"
-            "建议用 only_missing=true 只取还没写过的，避免重复看图和重复计费；一次取 12 条左右，"
-            "写完再取下一批。只想做视频或只想做图片时传 kind。"
+            "列出混剪工作台当前素材库的素材清单，用于写语义描述或补五维标签。"
+            "返回文件名、类型、规格、时长、缩略图绝对路径、已写描述和已有标签。\n"
+            "视频缩略图是 2×2 四宫格，顺序为左上、右上、左下、右下，对应视频 10% / 35% / 60% / 85%；"
+            "图片缩略图就是图片本身。\n"
+            "写描述必须打开缩略图；只是补标签时可以依据已有 what 推断，不必重新看图。\n"
+            "参数用法：only_missing=true 取还没写描述的；only_untagged=true 取已有描述但没标签的；"
+            "两个都不传则返回全部。一次取 12 条左右，写完再取下一批。"
         ),
         "inputSchema": {
             "type": "object",
@@ -103,6 +104,10 @@ TOOLS = [
                 "only_missing": {
                     "type": "boolean",
                     "description": "只返回还没写描述的素材，默认 false（返回全部）",
+                },
+                "only_untagged": {
+                    "type": "boolean",
+                    "description": "只返回已有描述但还没打标签的素材，用于补标签，默认 false",
                 },
                 "limit": {
                     "type": "integer",
@@ -278,10 +283,15 @@ def media_list(kind="all"):
 
 # ---------- 素材层 ----------
 
-def read_media(only_missing=False, limit=0, kind="all"):
+def _has_tags(d):
+    t = (d or {}).get("tags") or {}
+    return any((t.get(k) or []) for k in store.DIM_ORDER)
+
+
+def read_media(only_missing=False, only_untagged=False, limit=0, kind="all"):
     vids = media_list(kind)
     if not vids:
-        return "没有可用素材。请先在工作台第 4 步填目录并扫描。"
+        return "混剪工作台还没有可用素材。请先在第 4 步填目录并扫描。"
     desc = load_desc()["items"]
 
     rows = []
@@ -289,26 +299,32 @@ def read_media(only_missing=False, limit=0, kind="all"):
         d = desc.get(v["name"])
         if only_missing and d:
             continue
+        if only_untagged and (not d or _has_tags(d)):
+            continue
         rows.append((v, d))
 
     total_missing = sum(1 for v in vids if not desc.get(v["name"]))
+    total_untagged = sum(1 for v in vids
+                         if (desc.get(v["name"]) or {}) and not _has_tags(desc.get(v["name"])))
     if limit and limit > 0:
         rows = rows[:limit]
 
     nv = sum(1 for v in vids if v["kind"] == "video")
-    out = ["【素材清单】%s共 %d 条（视频 %d · 图片 %d），已写描述 %d 条，待写 %d 条"
+    out = ["【混剪工作台 · 素材清单】%s共 %d 条（视频 %d · 图片 %d）"
+           "｜ 已写描述 %d，待写 %d ｜ 已打标签 %d，待打 %d"
            % ({"all": "", "video": "只看视频：", "image": "只看图片："}[kind if kind in ("video", "image") else "all"],
               len(vids), nv, len(vids) - nv,
-              len(vids) - total_missing, total_missing),
+              len(vids) - total_missing, total_missing,
+              len(vids) - total_untagged, total_untagged),
            "本次返回 %d 条。" % len(rows), ""]
-    out.append("每条给出缩略图的绝对路径，请打开图片再写描述：")
+    out.append("每条给出缩略图的绝对路径。写描述要打开图片；补标签可依据已有 what，不必重新看图。")
     lib = store.cur_library() or {}
     vocab = lib.get("vocab") or {}
     if vocab:
         out.append("【标签词表】" + " ｜ ".join(
             "%s：%s" % (store.DIM_LABELS.get(k, k), "、".join(vocab.get(k) or []))
             for k in store.DIM_ORDER))
-        out.append("写描述时 tags 只能从词表里选，五个维度都可以留空。")
+        out.append("写描述或补标签时，tags 只能从词表里选，五个维度都可以留空。")
     out.append("")
     out.append("视频缩略图 = 2×2 四宫格，左上→右上→左下→右下 对应 10%/35%/60%/85% 处；图片缩略图就是图本身。")
     out.append("")
@@ -327,10 +343,14 @@ def read_media(only_missing=False, limit=0, kind="all"):
         if d:
             out.append("    已写：%s" % d.get("what", ""))
             out.append("    能配：%s" % "、".join(d.get("fit") or []))
+            tags = d.get("tags") or {}
+            flat = ["%s=%s" % (store.DIM_LABELS.get(k, k), "、".join(tags.get(k) or []))
+                    for k in store.DIM_ORDER if (tags.get(k) or [])]
+            out.append("    标签：%s" % ("；".join(flat) if flat else "未打标签"))
         out.append("")
 
     if rows:
-        out.append("看完图后调 write_media_desc 写回，items 一次可传多条。")
+        out.append("调 write_media_desc 写回，items 一次可传多条；补标签时 what / fit 可原样带回。")
     return "\n".join(out)
 
 
@@ -396,7 +416,9 @@ def call_tool(name, args):
     if name == "fill_scenes":
         return fill_scenes(args.get("items") or [])
     if name == "read_media":
-        return read_media(bool(args.get("only_missing")), int(args.get("limit") or 0),
+        return read_media(bool(args.get("only_missing")),
+                          bool(args.get("only_untagged")),
+                          int(args.get("limit") or 0),
                           (args.get("kind") or "all"))
     if name == "write_media_desc":
         return write_media_desc(args.get("items") or [])

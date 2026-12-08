@@ -257,9 +257,11 @@ def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all
     total = len(filtered)
     page = filtered[offset:offset + limit]
     done = sum(1 for r in rows if r.get("status") == "done")
+    tagged = sum(1 for r in rows if any((r.get("tags") or {}).get(k) for k in store.DIM_ORDER))
     return {"ok": True, "items": page, "total": total, "offset": offset,
             "limit": limit, "facet": facet, "selected": sel,
-            "all": len(rows), "done": done, "todo": len(rows) - done}
+            "all": len(rows), "done": done, "todo": len(rows) - done,
+            "tagged": tagged}
 
 
 def vocab_usage():

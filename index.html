@@ -1212,8 +1212,8 @@ document.getElementById("matchCopy").addEventListener("click", async () => {
   const items = (shotData && shotData.items) || [];
   const pending = items.filter(s => !s.media && !s.black).length;
   const txt = pending
-    ? `给工作台分镜配素材：共 ${items.length} 个画面，${pending} 个未配。请用 read_shots 看分镜和素材描述，再用 fill_shots 写回。`
-    : `工作台分镜已经全部配好（${items.length} 个画面），请用 read_shots 复查有没有问题。`;
+    ? `给「混剪工作台」的分镜配素材：共 ${items.length} 个画面，${pending} 个未配。请用 read_shots 看分镜和素材描述，再用 fill_shots 写回。`
+    : `「混剪工作台」的分镜已经全部配好（${items.length} 个画面），请用 read_shots 复查有没有问题。`;
   const ok = await copyText(txt);
   document.getElementById("matchHint").innerHTML = ok
     ? "已复制。粘贴到对话框发给 AI 就行。"
@@ -1824,7 +1824,7 @@ document.getElementById("sReset").addEventListener("click", async () => {
 /* ---------- 素材库与描述页 ---------- */
 let curLibId = "", curLibs = [], curLibName = "";
 let descSaveTimer = null, descItems = [], descTotal = 0, descFacet = {}, descSel = {};
-let descBusy = false, descAll = 0, descDone = 0, descTodo = 0;
+let descBusy = false, descAll = 0, descDone = 0, descTodo = 0, descTagged = 0;
 const DESC_LIMIT = 60;
 
 function copyText(txt) {
@@ -1936,7 +1936,7 @@ function paintDescStat(d) {
     el.textContent = "还没有素材。先到第 4 步填目录并扫描。";
     return;
   }
-  el.textContent = `共 ${d.all} 条 · 已描述 ${d.done} · 待描述 ${d.todo} · 当前筛出 ${d.total}`;
+  el.textContent = `共 ${d.all} 条 · 已描述 ${d.done} · 待描述 ${d.todo} · 已标注 ${d.tagged || 0} · 当前筛出 ${d.total}`;
 }
 
 function descCard(x) {
@@ -2008,6 +2008,7 @@ async function loadDesc(reset = true) {
     descAll = d.all || 0;
     descDone = d.done || 0;
     descTodo = d.todo || 0;
+    descTagged = d.tagged || 0;
     descItems = descItems.concat(d.items || []);
     paintDescStat(d);
     renderTagBar();
@@ -2095,9 +2096,12 @@ document.getElementById("descVocab").addEventListener("click", openVocab);
 
 document.getElementById("descCopy").addEventListener("click", async () => {
   const n = descTodo || 0;
+  const untagged = Math.max(0, (descAll || 0) - (descTagged || 0));
   const txt = n
-    ? `给工作台的素材写描述：还有 ${n} 条待描述。请用 read_media 看四宫格图，再用 write_media_desc 写回 what、fit、note 和 tags。`
-    : `工作台的素材描述已经写完（共 ${descAll || 0} 条），请抽查有没有写错的。`;
+    ? `给「混剪工作台」的素材写描述和五维标签：还有 ${n} 条待描述。请用 read_media(only_missing=true) 看四宫格图，再用 write_media_desc 写回 what、fit、note、tags。`
+    : untagged > 0
+      ? `给「混剪工作台」的素材补五维标签：有 ${untagged} 条已有描述但没标签。请用 read_media(only_untagged=true) 取素材，依据已有 what 打 tags（不必重新看图），再用 write_media_desc 写回。`
+      : `「混剪工作台」的 ${descAll || 0} 条素材都写完描述和标签了，请抽查有没有写错的。`;
   const ok = await copyText(txt);
   document.getElementById("descHint").innerHTML = ok
     ? "已复制。粘贴到对话框发给 AI 就行，写完点「刷新」。"
