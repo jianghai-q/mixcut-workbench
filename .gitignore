@@ -11,6 +11,14 @@ subs.ass
 _scan.log
 .port
 
+# 素材库与项目（含索引、缩略图、成片）
+libraries/
+projects/
+state.json
+.migrated
+.trash/
+_backup_migrate/
+
 # 生成产物与缓存
 out/
 audio/

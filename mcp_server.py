@@ -19,13 +19,25 @@ import os
 import sys
 from datetime import datetime
 
+import store
+
 BASE = os.path.dirname(os.path.abspath(__file__))
-DOC = os.path.join(BASE, "doc.txt")
-SENT = os.path.join(BASE, "sentences.json")
-SCAN = os.path.join(BASE, "scan_result.json")
-SHEETS = os.path.join(BASE, "sheets")
-SHOTS = os.path.join(BASE, "shots.json")
-DESC = os.path.join(BASE, "media_index.json")
+DOC = SENT = SCAN = SHEETS = SHOTS = DESC = ""
+
+
+def refresh():
+    """每次调用前对齐 server 当前选中的库与项目。"""
+    global DOC, SENT, SCAN, SHEETS, SHOTS, DESC
+    lib = store.cur_library()
+    proj = store.cur_project()
+    if not lib or not proj:
+        return
+    DOC = os.path.join(store.PROJS, proj["id"], "doc.txt")
+    SENT = os.path.join(store.PROJS, proj["id"], "sentences.json")
+    SHOTS = os.path.join(store.PROJS, proj["id"], "shots.json")
+    SCAN = os.path.join(store.LIBS, lib["id"], "scan_result.json")
+    SHEETS = os.path.join(store.LIBS, lib["id"], "sheets")
+    DESC = os.path.join(store.LIBS, lib["id"], "media_index.json")
 
 PROTOCOL = "2024-11-05"
 
@@ -108,7 +120,7 @@ TOOLS = [
     {
         "name": "write_media_desc",
         "description": (
-            "写入素材语义描述。传 items 数组，每项 {name, what, fit, note}：\n"
+            "写入素材语义描述。传 items 数组，每项 {name, what, fit, note, tags}：\n"
             "- name：素材文件名，必须和 read_media 返回的一致\n"
             "- what：这段素材拍的是什么。写具体的人、物、地、动作，例如"
             "「商场中庭的活动展台，几张长桌摆着手工作品，家长带孩子驻足」。"
@@ -116,7 +128,9 @@ TOOLS = [
             "- fit：能配什么文案，给 3–6 个短语，例如 [\"成果展示\",\"现场氛围\",\"家长互动\",\"作品特写\"]。"
             "要写能用它讲的内容，不要写画面里没有的东西\n"
             "- note：可选。画质或可用性问题，例如「左侧有遮挡」「右下角有相机水印」「画面偏暗」\n"
-            "写完会落到 media_index.json，按文件名缓存，下次不用重写。"
+            "- tags：可选。五维标签对象，值必须从 read_media 返回的词表里选："
+            "scene 场景、subject 主体、action 动作、shot 景别、quality 质量。\n"
+            "写完会落到当前库的 media_index.json，按文件名缓存，下次不用重写。"
         ),
         "inputSchema": {
             "type": "object",
@@ -134,6 +148,17 @@ TOOLS = [
                                 "description": "能配什么文案，3–6 个短语",
                             },
                             "note": {"type": "string", "description": "可选：画质或可用性备注"},
+                            "tags": {
+                                "type": "object",
+                                "description": "五维标签，值必须在当前库词表内",
+                                "properties": {
+                                    "scene": {"type": "array", "items": {"type": "string"}},
+                                    "subject": {"type": "array", "items": {"type": "string"}},
+                                    "action": {"type": "array", "items": {"type": "string"}},
+                                    "shot": {"type": "array", "items": {"type": "string"}},
+                                    "quality": {"type": "array", "items": {"type": "string"}},
+                                },
+                            },
                         },
                         "required": ["name", "what"],
                     },
@@ -277,6 +302,14 @@ def read_media(only_missing=False, limit=0, kind="all"):
               len(vids) - total_missing, total_missing),
            "本次返回 %d 条。" % len(rows), ""]
     out.append("每条给出缩略图的绝对路径，请打开图片再写描述：")
+    lib = store.cur_library() or {}
+    vocab = lib.get("vocab") or {}
+    if vocab:
+        out.append("【标签词表】" + " ｜ ".join(
+            "%s：%s" % (store.DIM_LABELS.get(k, k), "、".join(vocab.get(k) or []))
+            for k in store.DIM_ORDER))
+        out.append("写描述时 tags 只能从词表里选，五个维度都可以留空。")
+    out.append("")
     out.append("视频缩略图 = 2×2 四宫格，左上→右上→左下→右下 对应 10%/35%/60%/85% 处；图片缩略图就是图本身。")
     out.append("")
 
@@ -304,8 +337,9 @@ def read_media(only_missing=False, limit=0, kind="all"):
 def write_media_desc(items):
     vids = {v["name"]: v for v in media_list("all")}
     data = load_desc()
-    store = data["items"]
-    done, miss = [], []
+    bucket = data["items"]
+    vocab = (store.cur_library() or {}).get("vocab") or {}
+    done, miss, pend_all = [], [], []
     for row in items:
         name = (row.get("name") or "").strip()
         if name not in vids:
@@ -319,29 +353,44 @@ def write_media_desc(items):
             miss.append(name + "（缺 what）")
             continue
         meta = vids[name]
-        store[name] = {
+        tags_in = row.get("tags") or {}
+        tags, pending = {}, []
+        for dim in store.DIM_ORDER:
+            vals = tags_in.get(dim) or []
+            if isinstance(vals, str):
+                vals = [s.strip() for s in vals.replace("，", ",").split(",") if s.strip()]
+            allowed = set(vocab.get(dim) or [])
+            tags[dim] = [v for v in vals if v in allowed]
+            pending += [v for v in vals if v not in allowed]
+        bucket[name] = {
             "what": what,
             "fit": [s.strip() for s in fit if str(s).strip()][:8],
             "note": (row.get("note") or "").strip(),
             "kind": meta["kind"],
             "dur": meta.get("dur", 0),
             "shape": "竖" if meta["h"] > meta["w"] else "横",
+            "tags": tags,
+            "pending": pending,
             "at": datetime.now().isoformat(timespec="seconds"),
             "by": "ai",
             "status": "done",
         }
         done.append(name)
+        pend_all += pending
     save_json(DESC, data)
 
-    left_v = sum(1 for n, v in vids.items() if v["kind"] == "video" and n not in store)
-    left_i = sum(1 for n, v in vids.items() if v["kind"] == "image" and n not in store)
+    left_v = sum(1 for n, v in vids.items() if v["kind"] == "video" and n not in bucket)
+    left_i = sum(1 for n, v in vids.items() if v["kind"] == "image" and n not in bucket)
     msg = "已写入 %d 条。还没写：视频 %d 条、图片 %d 条。" % (len(done), left_v, left_i)
+    if pend_all:
+        msg += "\n词表外的标签已记为待确认：%s" % "、".join(sorted(set(pend_all))[:12])
     if miss:
         msg += "\n文件名对不上，已跳过：%s" % miss
     return msg
 
 
 def call_tool(name, args):
+    refresh()
     if name == "read_workbench":
         return read_workbench()
     if name == "fill_scenes":
@@ -383,6 +432,10 @@ def read_shots(include_media=True):
             out.append("%s [%s]" % (name, v.get("kind", "video")))
             out.append("    what: %s" % v.get("what", ""))
             out.append("    fit : %s" % "、".join(v.get("fit") or []))
+            tags = v.get("tags") or {}
+            flat = [x for dim in store.DIM_ORDER for x in (tags.get(dim) or [])]
+            if flat:
+                out.append("    tags: %s" % "、".join(flat))
             if v.get("note"):
                 out.append("    note: %s" % v["note"])
     return "\n".join(out)
@@ -567,4 +620,6 @@ def main():
 
 
 if __name__ == "__main__":
+    store.ensure()
+    refresh()
     main()

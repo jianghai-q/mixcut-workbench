@@ -5,6 +5,8 @@
 渲染全部由本地代码完成（Pillow + ffmpeg），不依赖剪映工程。AI 只参与两个环节：
 看素材缩略图写语义描述、按描述给分镜配素材，通过 MCP 工具读写。
 
+支持多素材库：木工、酒类各建一个库，索引和标签互不干扰；同一库可以出多条片。
+
 ## 环境要求
 
 | 项 | 要求 |
@@ -38,10 +40,20 @@ python server.py
 |---|---|
 | 1 · 文案与口播 | 贴文案、选音色、生成口播、拆短句、算时码 |
 | 4 · 素材 | 填素材目录绝对路径，扫描出清单与四宫格缩略图 |
-| 5 · 素材描述 | 每条素材的 what / fit / note，可筛选、可编辑 |
-| 6 · 分镜 | 生成时间轴，再按素材描述配素材 |
+| 5 · 素材描述 | 每条素材的 what / fit / note / 五维标签，可搜索、筛选、编辑 |
+| 6 · 分镜 | 生成时间轴，再按素材描述配素材；换素材支持标签检索与推荐 |
 | 7 · 封面 | 调标题与阴影，保存为 `out/cover.png` |
 | 8 · 成片 | 叠字幕、混口播与 BGM、可选封面片头，输出 1080×1920 |
+
+## 素材库与标签
+
+- **库** = 一个素材目录 + 一份描述索引 + 一套标签词表；库之间完全隔离
+- **项目** = 一条片子，绑定一个库；同一个库可以出多条片，不用重复扫描和写描述
+- 顶栏「＋ 新建库」可建空库，或复制现有库的词表；切库后 4/5/6 页只显示该库的内容
+- 标签固定五个维度：场景、主体、动作、景别、质量。词表按库独立，在素材描述页的「标签词表」里增删
+- 素材描述页支持搜索（只搜 what 和标签，不搜文件名）、五维筛选、分页加载
+- 换素材弹窗按当前画面的 `scene / clue` 抽关键词推荐，并标出「本片用过 N 次」
+- AI 写标签时只能选词表里的词，词表外的会记为待确认，不会污染筛选
 
 ## MCP
 
@@ -52,7 +64,7 @@ python server.py
 | `read_workbench` | 读文案与逐句表 |
 | `fill_scenes` | 批量写每句的画面内容与素材线索 |
 | `read_media` | 列出素材与四宫格缩略图路径，`only_missing` 只取未写的 |
-| `write_media_desc` | 写素材描述 `{name, what, fit, note}` |
+| `write_media_desc` | 写素材描述 `{name, what, fit, note, tags}`，tags 受当前库词表约束 |
 | `read_shots` | 读分镜表与素材索引 |
 | `fill_shots` | 给分镜配素材 `{n, media, src_in, note, trans}` |
 
@@ -71,15 +83,22 @@ python server.py
 
 ## 数据与代码分离
 
-仓库只含代码。以下为本地运行时数据，已写入 `.gitignore`，`git pull` 不会覆盖：
+仓库只含代码。运行时数据全部在 `libraries/` 和 `projects/`，已写入 `.gitignore`：
 
 ```
-doc.txt  sentences.json  shots.json  scan_result.json  media_index.json
-media_cache.json  cover_config.json  subtitle_style.json
-out/  audio/  segs/  clips/  sheets/  subs_png/  _tmp/  bgm/
+libraries/<库 id>/
+  library.json      名称、素材目录、词表、别名
+  scan_result.json  素材清单
+  media_index.json  描述与标签
+  sheets/           四宫格缩略图
+projects/<项目 id>/
+  project.json      绑定的库
+  doc.txt  sentences.json  shots.json
+  cover_config.json  subtitle_style.json
+  out/  audio/  clips/  segs/  subs_png/
 ```
 
-换机器时把这些一起拷过去即可接着做。
+换机器时把这两个目录一起拷过去，文案、分镜、描述、标签和成片都在。
 
 ## 更新
 
@@ -103,6 +122,7 @@ pip install -r requirements.txt
 ```
 server.py        本地 HTTP 服务与页面接口
 index.html       全部前端（单文件）
+store.py         素材库与项目目录、当前上下文、旧数据迁移
 render.py        成片合成：单趟 filter_complex + 字幕 + 混音
 media.py         素材扫描、探测、抽帧、分镜切分与校验
 subs.py          句子断行与时间轴

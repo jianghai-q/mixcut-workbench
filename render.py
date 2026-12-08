@@ -302,6 +302,8 @@ def find_voice(total):
     """在 audio/ 里找和成片等长的那份口播"""
     best, best_diff = None, 9e9
     ad = os.path.join(BASE, "audio")
+    if not os.path.isdir(ad):
+        return None, best_diff
     for fn in os.listdir(ad):
         if not fn.endswith(".mp3") or fn.startswith("preview"):
             continue
@@ -408,6 +410,7 @@ def build_final(base, subs, voice=None, bgm=None, res=1080, out_path=None):
 
 
 def main():
+    global BASE, SHOTS, SEG, OUT, SCAN
     ap = argparse.ArgumentParser()
     ap.add_argument("stage", choices=["segments", "final", "all"], nargs="?", default="all")
     ap.add_argument("--no-subs", action="store_true")
@@ -421,7 +424,17 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--cover", default="", help="封面 PNG：作为片头静帧拼在最前")
     ap.add_argument("--cover-dur", type=float, default=1.5, help="封面停留秒数")
+    ap.add_argument("--project", default="", help="项目目录（默认脚本所在目录）")
+    ap.add_argument("--scan", default="", help="所属素材库的 scan_result.json")
     a = ap.parse_args()
+
+    if a.project:
+        BASE = os.path.abspath(a.project)
+        SHOTS = os.path.join(BASE, "shots.json")
+        SEG = os.path.join(BASE, "segs")
+        OUT = os.path.join(BASE, "out")
+    if a.scan:
+        SCAN = os.path.abspath(a.scan)
 
     shots, mm = load()
     real = [s for s in shots if s.get("media") and not s.get("black")]

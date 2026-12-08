@@ -263,12 +263,22 @@ audio{flex:1;min-width:220px;height:34px}
 .pk-head button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);cursor:pointer}
 .pk-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
 .pk-grid{padding:14px 16px;columns:164px;column-gap:11px}
+.pk-tagbar{
+  padding:8px 16px;border-bottom:1px solid var(--line);display:flex;
+  flex-direction:column;gap:5px;max-height:124px;overflow-y:auto;
+}
+.pk-sec{font-size:11px;color:var(--faint);padding:10px 16px 2px;font-weight:600}
 .pk-card{break-inside:avoid;margin:0 0 11px;border:1.5px solid var(--line);border-radius:9px;overflow:hidden;background:#fff;cursor:pointer;display:block}
 .pk-card:hover{border-color:#a5b4fc}
 .pk-card.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .pk-card img{width:100%;height:auto;display:block;background:#0b1220}
 .pk-card .n{font-size:10.5px;padding:5px 7px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-card .d{font-size:10px;color:var(--faint);padding:1px 7px 6px}
+.pk-use{font-style:normal;color:var(--amber)}
+.pk-what{
+  font-size:10.5px;color:var(--muted);padding:0 7px 7px;line-height:1.4;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
 
 /* ---------- 成片页 ---------- */
 .rchk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
@@ -363,6 +373,90 @@ audio{flex:1;min-width:220px;height:34px}
   border:1px solid var(--line);border-radius:8px;padding:8px 10px;
 }
 
+/* 库切换 */
+.libpick{position:relative}
+.libbtn{
+  border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;
+  font-size:12.5px;color:var(--text);cursor:pointer;display:flex;align-items:center;
+  gap:6px;max-width:230px;
+}
+.libbtn .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.libbtn .caret{font-size:9px;color:var(--faint)}
+.libpop{
+  position:absolute;top:calc(100% + 6px);left:0;width:270px;background:#fff;
+  border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(15,23,42,.14);
+  padding:6px;z-index:40;display:none;
+}
+.libpop.on{display:block}
+.librow{
+  display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:7px;
+  cursor:pointer;font-size:12.5px;color:var(--text);
+}
+.librow:hover{background:#f7f9ff}
+.librow.on{background:var(--accent-soft);color:var(--accent)}
+.librow .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.librow .c{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.libnew{
+  width:100%;text-align:left;border:none;background:none;padding:8px;font-size:12.5px;
+  color:var(--accent);cursor:pointer;border-top:1px solid var(--line);margin-top:4px;
+}
+
+/* 标签筛选 */
+.tagbar{display:flex;flex-direction:column;gap:6px}
+.tagdim{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.tagdim b{font-size:10.5px;color:var(--faint);font-weight:600;min-width:26px}
+.tagchip{
+  border:1px solid var(--line);background:#fff;border-radius:20px;padding:2px 9px;
+  font-size:11.5px;color:var(--muted);cursor:pointer;white-space:nowrap;
+}
+.tagchip:hover{border-color:#c7d2fe}
+.tagchip.on{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent);font-weight:600}
+.tagchip i{font-style:normal;color:var(--faint);font-size:10px;margin-left:3px}
+.dtags{display:flex;flex-wrap:wrap;gap:4px}
+.dtagx{
+  font-size:10px;padding:1px 6px;border-radius:4px;background:#eef2ff;color:#4338ca;
+  cursor:pointer;border:none;
+}
+.dmore{display:flex;justify-content:center;padding:8px}
+
+/* 弹窗 */
+.modal{
+  position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;
+  align-items:center;justify-content:center;z-index:70;
+}
+.modal.on{display:flex}
+.modal .mbox{
+  background:#fff;border-radius:14px;width:min(560px,92vw);max-height:86vh;
+  overflow-y:auto;padding:18px 20px;
+}
+.modal h3{font-size:14px;margin-bottom:12px}
+.frow{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.frow label{font-size:11.5px;color:var(--muted)}
+.frow input,.frow select{
+  border:1px solid var(--line);border-radius:7px;padding:7px 9px;
+  font-size:12.5px;font-family:inherit;color:var(--text);
+}
+.mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.vocab-dim{margin-bottom:14px}
+.vocab-dim .hd{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.vocab-dim .hd b{font-size:12px}
+.vocab-dim .hd span{font-size:10.5px;color:var(--faint)}
+.vocab-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:5px}
+.vchip{
+  display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);
+  border-radius:16px;padding:2px 8px;font-size:11.5px;background:#fff;
+}
+.vchip button{border:none;background:none;color:var(--faint);cursor:pointer;font-size:12px;padding:0}
+.vchip button:hover{color:var(--red)}
+.vocab-add{display:flex;gap:6px}
+.vocab-add input{
+  flex:1;border:1px solid var(--line);border-radius:6px;padding:4px 7px;font-size:11.5px;
+}
+.vocab-add button{
+  border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 9px;
+  font-size:11.5px;color:var(--accent);cursor:pointer;
+}
+
 /* 封面素材选择器 */
 #cpicker{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:60}
 #cpicker.on{display:flex}
@@ -379,6 +473,13 @@ audio{flex:1;min-width:220px;height:34px}
 <div class="app">
   <header>
     <div class="brand">混剪工作台</div>
+    <div class="libpick" id="libPick">
+      <button class="libbtn" id="libBtn"><span class="n">加载中…</span><span class="caret">▾</span></button>
+      <div class="libpop" id="libPop">
+        <div id="libList"></div>
+        <button class="libnew" id="libNew">＋ 新建库</button>
+      </div>
+    </div>
     <div class="tabs">
       <button class="tab on" data-tab="text">1 · 文案与口播</button>
       <button class="tab" data-tab="media">4 · 素材</button>
@@ -443,20 +544,28 @@ audio{flex:1;min-width:220px;height:34px}
     <section id="tabDesc" style="display:none">
       <div class="src-bar" style="flex-wrap:wrap">
         <span class="scan-stat" id="descStat">还没有数据</span>
-        <select id="descFilter">
+        <input id="descSearch" placeholder="搜 what / 标签，不搜文件名">
+        <select id="descStatus">
+          <option value="all">全部</option>
           <option value="todo">待描述</option>
           <option value="done">已描述</option>
-          <option value="all">全部</option>
-          <option value="note">有备注</option>
         </select>
-        <input id="descSearch" placeholder="按文件名过滤">
+        <select id="descSort">
+          <option value="relevance">相关度</option>
+          <option value="use">本片用过</option>
+          <option value="dur">时长</option>
+          <option value="recent">最近更新</option>
+        </select>
+        <button class="sbtn" id="descVocab">标签词表</button>
         <button class="sbtn" id="descReload">刷新</button>
         <button class="gen" id="descCopy">复制给 AI 的话</button>
       </div>
+      <div class="tagbar" id="tagBar"></div>
       <div class="aihint" id="descHint">
         AI 看图写描述：把右边那句复制给 AI，它会用现成的 MCP 工具逐条看四宫格、写回描述。写完点「刷新」。
       </div>
       <div class="dgrid" id="descGrid"></div>
+      <div class="dmore"><button class="sbtn" id="descMore" style="display:none">加载更多</button></div>
     </section>
 
     <section id="tabRender" style="display:none">
@@ -629,11 +738,54 @@ audio{flex:1;min-width:220px;height:34px}
       <button class="pkf on" data-k="all">全部</button>
       <button class="pkf" data-k="video">视频</button>
       <button class="pkf" data-k="image">图片</button>
-      <input id="pkSearch" placeholder="按文件名过滤…">
+      <input id="pkSearch" placeholder="搜 what / 标签，不搜文件名">
       <button id="pkClose">关闭</button>
     </div>
+    <div class="pk-tagbar" id="pkTags"></div>
     <div class="pk-scroll">
+      <div id="pkRecWrap" style="display:none">
+        <div class="pk-sec">推荐 · 按当前画面匹配</div>
+        <div class="pk-grid" id="pkRec"></div>
+      </div>
+      <div class="pk-sec">全部素材 <span id="pkTotal"></span></div>
       <div class="pk-grid" id="pkGrid"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="libModal">
+  <div class="mbox">
+    <h3>新建素材库</h3>
+    <div class="frow"><label>库名</label><input id="libName" placeholder="例如：创木星球·木工"></div>
+    <div class="frow"><label>素材目录（可留空，之后在素材页再扫描）</label><input id="libRoot" placeholder="D:\素材\项目名"></div>
+    <div class="frow"><label>标签词表</label>
+      <select id="libVocabFrom"><option value="">使用默认模板</option></select>
+    </div>
+    <div class="mfoot">
+      <button class="sbtn" data-close="libModal">取消</button>
+      <button class="gen" id="libCreate">创建并切换</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="vocabModal">
+  <div class="mbox">
+    <h3>标签词表</h3>
+    <div id="vocabBody"></div>
+    <div class="mfoot">
+      <button class="sbtn" data-close="vocabModal">取消</button>
+      <button class="gen" id="vocabSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="tagModal">
+  <div class="mbox">
+    <h3>编辑标签 · <span id="tagName"></span></h3>
+    <div id="tagBody"></div>
+    <div class="mfoot">
+      <button class="sbtn" data-close="tagModal">取消</button>
+      <button class="gen" id="tagSave">保存</button>
     </div>
   </div>
 </div>
@@ -1032,7 +1184,7 @@ async function loadShots() {
     fetch("/api/shots", { cache: "no-store" }).then(r => r.json()),
     fetch("/api/media/desc", { cache: "no-store" }).then(r => r.json()).catch(() => null)
   ]);
-  if (d) descData = d;
+  if (d) { descAll = d.total || 0; descDone = d.done || 0; descTodo = d.todo || 0; }
   shotData = j;
   renderShots(j);
 }
@@ -1045,9 +1197,8 @@ function paintMatchHint(items) {
     el.textContent = "所有画面都配好了。可以逐条校对，或直接去第 8 步生成成片。";
     return;
   }
-  const d = descData || {};
-  const desc = d.total
-    ? `素材描述 ${d.done}/${d.total}。`
+  const desc = descAll
+    ? `素材描述 ${descDone}/${descAll}。`
     : "还没有素材描述，先去第 5 步让 AI 写。";
   el.textContent = `${desc}还有 ${pending} 个画面没配素材。点「复制「配素材」的话」发给 AI，它会用 read_shots + fill_shots 配好。`;
 }
@@ -1251,72 +1402,164 @@ document.getElementById("shotMain").addEventListener("change", (ev) => {
 });
 
 /* ---------- 素材选择器 ---------- */
-let pkKind = "all", pkKw = "";
+let pkKind = "all", pkKw = "", pkSel = {}, pkFacet = {}, pkBusy = false;
+
+function pkTagsParam() {
+  return Object.entries(pkSel).filter(([, v]) => v.length)
+    .map(([k, v]) => k + ":" + v.join(",")).join("|");
+}
+
+async function pkQuery(q, limit) {
+  const url = `/api/media?q=${encodeURIComponent(q || "")}`
+    + `&tags=${encodeURIComponent(pkTagsParam())}`
+    + `&sort=use&limit=${limit || 60}`;
+  return fetch(url, { cache: "no-store" }).then(r => r.json());
+}
+
+function pkCard(x, on) {
+  const used = x.use ? `<i class="pk-use">用过 ${x.use}</i>` : "";
+  return `<div class="pk-card${on ? " on" : ""}" data-m="${esc(x.name)}" data-kind="${x.kind}" data-dur="${x.dur || 0}">
+    ${x.sheet ? `<img src="/sheets/${esc(x.sheet)}" alt="" loading="lazy">` : ""}
+    <div class="n" title="${esc(x.file || x.name)}">${esc(x.name)}</div>
+    <div class="d">${x.kind === "image" ? "图片" : `${(x.dur || 0).toFixed(1)}s`} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"} ${used}</div>
+    ${x.what ? `<div class="pk-what">${esc(x.what)}</div>` : ""}
+  </div>`;
+}
+
+function renderPkTags() {
+  const labels = { scene: "场景", subject: "主体", action: "动作", shot: "景别", quality: "质量" };
+  const order = ["scene", "subject", "action", "shot", "quality"];
+  const parts = [];
+  for (const dim of order) {
+    const facet = pkFacet[dim] || {};
+    const keys = Object.keys(facet).filter(k => facet[k] > 0);
+    if (!keys.length) continue;
+    const chips = keys.sort((a, b) => facet[b] - facet[a]).slice(0, 8).map(k => {
+      const on = (pkSel[dim] || []).includes(k);
+      return `<button class="tagchip${on ? " on" : ""}" data-dim="${dim}" data-tag="${esc(k)}">${esc(k)}<i>${facet[k]}</i></button>`;
+    }).join("");
+    parts.push(`<div class="tagdim"><b>${labels[dim]}</b>${chips}</div>`);
+  }
+  document.getElementById("pkTags").innerHTML = parts.join("");
+}
+
+async function renderPicker() {
+  if (pkBusy) return;
+  pkBusy = true;
+  const s = (shotData.items || []).find(x => x.n === curShot);
+  try {
+    const all = await pkQuery(pkKw.trim(), 500);
+    pkFacet = all.facet || {};
+    const items = (all.items || []).filter(x => pkKind === "all" || x.kind === pkKind);
+    document.getElementById("pkGrid").innerHTML = items.map(x =>
+      pkCard(x, s && x.name === s.media)).join("") ||
+      `<div style="color:var(--faint);font-size:12px;padding:6px">没有匹配的素材</div>`;
+    document.getElementById("pkTotal").textContent = `(${items.length})`;
+    renderPkTags();
+  } finally {
+    pkBusy = false;
+  }
+}
+
+function pkKeywords(s) {
+  const clean = String(s || "").replace(/[，。！？、；：""''（）()\s·—-]/g, "");
+  const out = [];
+  for (let i = 0; i + 2 <= clean.length && out.length < 6; i += 2) {
+    const w = clean.slice(i, i + 2);
+    if (!out.includes(w)) out.push(w);
+  }
+  return out;
+}
+
+async function renderPickRec() {
+  const s = (shotData.items || []).find(x => x.n === curShot);
+  const base = (s && (s.scene || s.clue)) || (s && s.text) || "";
+  const wrap = document.getElementById("pkRecWrap");
+  const kws = pkKeywords(base);
+  if (!kws.length) { wrap.style.display = "none"; return; }
+  const results = await Promise.all(kws.slice(0, 4).map(k => pkQuery(k, 4)));
+  const seen = new Set(), items = [];
+  for (const r of results) {
+    for (const x of (r.items || [])) {
+      if (seen.has(x.name)) continue;
+      if (pkKind !== "all" && x.kind !== pkKind) continue;
+      seen.add(x.name);
+      items.push(x);
+    }
+  }
+  if (!items.length) { wrap.style.display = "none"; return; }
+  wrap.style.display = "block";
+  document.getElementById("pkRec").innerHTML = items.slice(0, 8).map(x =>
+    pkCard(x, s && x.name === s.media)).join("");
+  wrap.querySelector(".pk-sec").textContent = `推荐 · ${kws.slice(0, 4).join(" / ")}`;
+}
 
 function openPicker() {
-  const vids = scanItems().filter(x => x.kind === "video" && x.verdict !== "drop");
-  const imgs = scanItems().filter(x => x.kind === "image" && x.verdict !== "drop");
-  pkKind = "all"; pkKw = "";
+  pkKind = "all"; pkKw = ""; pkSel = {};
   document.getElementById("pkShot").textContent = curShot;
-  document.getElementById("pkCount").textContent =
-    `${vids.length} 视频 · ${imgs.length} 图片`;
   document.getElementById("pkSearch").value = "";
   document.querySelectorAll(".pkf").forEach(b => b.classList.toggle("on", b.dataset.k === "all"));
-  renderPicker();
   document.getElementById("picker").classList.add("on");
+  renderPickRec();
+  renderPicker();
   document.getElementById("pkSearch").focus();
 }
 
-function renderPicker() {
-  const s = (shotData.items || []).find(x => x.n === curShot);
-  const kw = pkKw.trim().toLowerCase();
-  const items = scanItems().filter(x =>
-    x.verdict !== "drop" && (pkKind === "all" || x.kind === pkKind) &&
-    (!kw || x.name.toLowerCase().includes(kw)))
-    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "video" ? -1 : 1));
-  document.getElementById("pkGrid").innerHTML = items.map(x => `
-    <div class="pk-card${s && x.name === s.media ? " on" : ""}" data-m="${esc(x.name)}">
-      ${x.sheet ? `<img src="/sheets/${x.sheet}" alt="">` : ""}
-      <div class="n" title="${esc(x.name)}">${esc(x.name)}</div>
-      <div class="d">${x.kind === "image" ? "图片" : `${x.dur.toFixed(1)}s`} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"}</div>
-    </div>`).join("") ||
-    `<div style="color:var(--faint);font-size:12px;padding:6px">没有匹配的素材</div>`;
-}
+document.getElementById("pkTags").addEventListener("click", (ev) => {
+  const c = ev.target.closest(".tagchip");
+  if (!c) return;
+  const dim = c.dataset.dim, tag = c.dataset.tag;
+  const arr = pkSel[dim] || (pkSel[dim] = []);
+  const i = arr.indexOf(tag);
+  if (i >= 0) arr.splice(i, 1);
+  else arr.push(tag);
+  renderPicker();
+});
 
-document.getElementById("pkGrid").addEventListener("click", (ev) => {
-  const card = ev.target.closest("[data-m]");
-  if (!card) return;
+async function pickMedia(card) {
   const name = card.dataset.m;
+  const kind = card.dataset.kind;
+  const mdur = +card.dataset.dur || 0;
   const s = (shotData.items || []).find(x => x.n === curShot);
-  const m = shotMediaInfo(name);
+  if (!s) return;
   document.getElementById("picker").classList.remove("on");
-
-  // 图片没有入出点，按画面时长静止展示
-  if (m && m.kind === "image") {
+  if (kind === "image") {
     patchShot(curShot, { media: name, src_in: 0, src_out: +s.dur.toFixed(2) });
     return;
   }
-  // 视频：把起止点收进新素材范围内，保证够这一画面的时长
-  const mdur = m ? m.dur : s.dur + 1;
   let tIn = 0.2;
   let tOut = Math.min(mdur - 0.05, tIn + s.dur + 0.3);
   if (tOut - tIn < s.dur) { tOut = mdur - 0.05; tIn = Math.max(0, tOut - s.dur - 0.2); }
   patchShot(curShot, {
     media: name,
-    src_in: +tIn.toFixed(2),
-    src_out: +tOut.toFixed(2)
+    src_in: +Math.max(0, tIn).toFixed(2),
+    src_out: +Math.max(0.1, tOut).toFixed(2)
   });
+}
+
+document.getElementById("pkGrid").addEventListener("click", (ev) => {
+  const card = ev.target.closest("[data-m]");
+  if (card) pickMedia(card);
+});
+document.getElementById("pkRec").addEventListener("click", (ev) => {
+  const card = ev.target.closest("[data-m]");
+  if (card) pickMedia(card);
 });
 
 document.querySelectorAll(".pkf").forEach(b => b.addEventListener("click", () => {
   pkKind = b.dataset.k;
   document.querySelectorAll(".pkf").forEach(x => x.classList.toggle("on", x === b));
   renderPicker();
+  renderPickRec();
 }));
+
+let pkTimer = null;
 document.getElementById("pkSearch").addEventListener("input", (e) => {
   pkKw = e.target.value;
-  renderPicker();
+  clearTimeout(pkTimer);
+  pkTimer = setTimeout(() => { renderPicker(); renderPickRec(); }, 250);
 });
+
 document.getElementById("pkClose").addEventListener("click", () =>
   document.getElementById("picker").classList.remove("on"));
 document.getElementById("picker").addEventListener("click", (ev) => {
@@ -1573,8 +1816,11 @@ document.getElementById("sReset").addEventListener("click", async () => {
   if (r.ok) { subStyle = r.style; paintStyle(r.style); refreshSample(); }
 });
 
-/* ---------- 素材描述 ---------- */
-let descData = null, descSaveTimer = null;
+/* ---------- 素材库与描述页 ---------- */
+let curLibId = "", curLibs = [], curLibName = "";
+let descSaveTimer = null, descItems = [], descTotal = 0, descFacet = {}, descSel = {};
+let descBusy = false, descAll = 0, descDone = 0, descTodo = 0;
+const DESC_LIMIT = 60;
 
 function copyText(txt) {
   const legacy = () => {
@@ -1591,7 +1837,6 @@ function copyText(txt) {
     document.body.removeChild(ta);
     return ok;
   };
-  // 点击事件里同步执行 execCommand 最稳，剪贴板 API 在 iframe 里常被权限策略拦
   if (legacy()) return Promise.resolve(true);
   if (navigator.clipboard) {
     return navigator.clipboard.writeText(txt).then(() => true).catch(() => false);
@@ -1599,15 +1844,81 @@ function copyText(txt) {
   return Promise.resolve(false);
 }
 
+async function loadContext() {
+  try {
+    const c = await fetch("/api/context", { cache: "no-store" }).then(r => r.json());
+    curLibId = c.library.id;
+    curLibName = c.library.name;
+    curLibs = c.libraries || [];
+    document.querySelector("#libBtn .n").textContent = curLibName;
+    document.getElementById("libList").innerHTML = curLibs.map(l =>
+      `<div class="librow${l.id === curLibId ? " on" : ""}" data-lib="${l.id}">
+        <span class="n">${esc(l.name)}</span><span class="c">${l.media} 条</span>
+      </div>`).join("");
+    document.getElementById("libVocabFrom").innerHTML =
+      `<option value="">使用默认模板</option>` +
+      curLibs.filter(l => l.id !== curLibId)
+        .map(l => `<option value="${l.id}">复制：${esc(l.name)}</option>`).join("");
+  } catch (e) { /* 页面其他部分照常工作 */ }
+}
+
+document.getElementById("libBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  document.getElementById("libPop").classList.toggle("on");
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#libPick")) document.getElementById("libPop").classList.remove("on");
+});
+document.getElementById("libList").addEventListener("click", async (ev) => {
+  const row = ev.target.closest("[data-lib]");
+  if (!row || row.dataset.lib === curLibId) return;
+  await fetch("/api/libraries/switch", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ library: row.dataset.lib })
+  });
+  location.reload();
+});
+document.getElementById("libNew").addEventListener("click", () => {
+  document.getElementById("libPop").classList.remove("on");
+  document.getElementById("libName").value = "";
+  document.getElementById("libRoot").value = "";
+  document.getElementById("libModal").classList.add("on");
+});
+document.getElementById("libCreate").addEventListener("click", async () => {
+  const name = document.getElementById("libName").value.trim();
+  if (!name) return alert("先填库名");
+  const r = await fetch("/api/libraries", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name,
+      root: document.getElementById("libRoot").value.trim(),
+      vocab_from: document.getElementById("libVocabFrom").value,
+      switch: true
+    })
+  }).then(x => x.json());
+  if (r.ok) location.reload();
+  else alert(r.msg || "创建失败");
+});
+document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () =>
+  document.getElementById(b.dataset.close).classList.remove("on")));
+document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", (e) => {
+  if (e.target === m) m.classList.remove("on");
+}));
+
+function descTagsParam() {
+  return Object.entries(descSel)
+    .filter(([, v]) => v.length)
+    .map(([k, v]) => k + ":" + v.join(","))
+    .join("|");
+}
+
 function paintDescStat(d) {
   const el = document.getElementById("descStat");
-  if (!d || !d.total) {
+  if (!d || !d.all) {
     el.textContent = "还没有素材。先到第 4 步填目录并扫描。";
     return;
   }
-  let s = `共 ${d.total} 条 · 已描述 ${d.done} · 待描述 ${d.todo}`;
-  if (d.orphan && d.orphan.length) s += ` · 孤儿 ${d.orphan.length}`;
-  el.textContent = s;
+  el.textContent = `共 ${d.all} 条 · 已描述 ${d.done} · 待描述 ${d.todo} · 当前筛出 ${d.total}`;
 }
 
 function descCard(x) {
@@ -1618,45 +1929,75 @@ function descCard(x) {
   const spec = x.kind === "image"
     ? `${orient}图 · ${x.w}×${x.h}`
     : `${x.dur ? x.dur.toFixed(1) + "s" : "?"} · ${x.w}×${x.h} ${orient}`;
-  return `<div class="dcard" data-name="${esc(x.name)}">
+  const tags = Object.entries(x.tags || {}).flatMap(([dim, vals]) =>
+    (vals || []).map(v =>
+      `<button class="dtagx" data-dim="${dim}" data-tag="${esc(v)}" title="点击移除">${esc(v)}</button>`)
+  ).join("");
+  return `<div class="dcard" data-name="${esc(x.name)}" data-tags="${esc(JSON.stringify(x.tags || {}))}">
     <div class="dthumb">${x.sheet ? `<img src="/sheets/${esc(x.sheet)}" alt="" loading="lazy">` : ""}</div>
     <div class="dbody">
       <div class="dhead"><span class="dname" title="${esc(x.file || x.name)}">${esc(x.name)}</span>${st}</div>
-      <div class="dmeta">${spec}${x.note ? " · " + esc(x.note) : ""}</div>
+      <div class="dmeta">${spec}${x.use ? ` · 本片用过 ${x.use} 次` : ""}${x.note ? " · " + esc(x.note) : ""}</div>
+      <div class="dtags">${tags}</div>
       <textarea class="dwhat" placeholder="拍的是什么：具体的人、物、地、动作">${esc(x.what || "")}</textarea>
       <input class="dfit" placeholder="能配什么文案，逗号分隔" value="${esc((x.fit || []).join("，"))}">
       <input class="dnote" placeholder="画质/遮挡备注（可选）" value="${esc(x.dnote || "")}">
+      <button class="sbtn" data-tagedit="1" style="align-self:flex-start">编辑标签</button>
     </div>
   </div>`;
 }
 
-function renderDesc(d) {
-  const f = document.getElementById("descFilter").value;
-  const kw = document.getElementById("descSearch").value.trim().toLowerCase();
-  const rows = (d.items || []).filter(x => {
-    if (f === "todo" && x.status !== "todo") return false;
-    if (f === "done" && x.status !== "done") return false;
-    if (f === "note" && !(x.dnote || "").trim()) return false;
-    if (kw && !(x.name || "").toLowerCase().includes(kw)) return false;
-    return true;
-  });
-  document.getElementById("descGrid").innerHTML = rows.length
-    ? rows.map(descCard).join("")
-    : `<div style="color:var(--faint);font-size:12px;padding:8px">没有符合条件的素材</div>`;
+function renderTagBar() {
+  const labels = { scene: "场景", subject: "主体", action: "动作", shot: "景别", quality: "质量" };
+  const order = ["scene", "subject", "action", "shot", "quality"];
+  const parts = [];
+  for (const dim of order) {
+    const facet = descFacet[dim] || {};
+    const keys = Object.keys(facet).filter(k => facet[k] > 0);
+    if (!keys.length) continue;
+    const chips = keys.sort((a, b) => facet[b] - facet[a]).map(k => {
+      const on = (descSel[dim] || []).includes(k);
+      return `<button class="tagchip${on ? " on" : ""}" data-dim="${dim}" data-tag="${esc(k)}">${esc(k)}<i>${facet[k]}</i></button>`;
+    }).join("");
+    parts.push(`<div class="tagdim"><b>${labels[dim]}</b>${chips}</div>`);
+  }
+  document.getElementById("tagBar").innerHTML = parts.join("");
 }
 
-async function loadDesc(silent) {
+function renderDesc() {
+  const grid = document.getElementById("descGrid");
+  grid.innerHTML = descItems.length
+    ? descItems.map(descCard).join("")
+    : `<div style="color:var(--faint);font-size:12px;padding:8px">没有符合条件的素材</div>`;
+  const more = document.getElementById("descMore");
+  more.style.display = descItems.length < descTotal ? "block" : "none";
+  more.textContent = `加载更多（${descItems.length}/${descTotal}）`;
+}
+
+async function loadDesc(reset = true) {
+  if (descBusy) return;
+  descBusy = true;
+  if (reset) descItems = [];
+  const q = document.getElementById("descSearch").value.trim();
+  const status = document.getElementById("descStatus").value;
+  const sort = document.getElementById("descSort").value;
+  const url = `/api/media?q=${encodeURIComponent(q)}&tags=${encodeURIComponent(descTagsParam())}`
+    + `&sort=${sort}&status=${status}&offset=${descItems.length}&limit=${DESC_LIMIT}`;
   try {
-    const d = await fetch("/api/media/desc", { cache: "no-store" }).then(r => r.json());
-    descData = d;
+    const d = await fetch(url, { cache: "no-store" }).then(r => r.json());
+    descFacet = d.facet || {};
+    descTotal = d.total || 0;
+    descAll = d.all || 0;
+    descDone = d.done || 0;
+    descTodo = d.todo || 0;
+    descItems = descItems.concat(d.items || []);
     paintDescStat(d);
-    const f = document.getElementById("descFilter");
-    if (d.todo === 0 && f.value === "todo") f.value = "all";   // 全写完了就别停在空列表
-    const grid = document.getElementById("descGrid");
-    if (silent && grid.contains(document.activeElement)) return;   // 正在编辑就不重绘
-    renderDesc(d);
+    renderTagBar();
+    renderDesc();
   } catch (e) {
-    if (!silent) document.getElementById("descStat").textContent = "读取失败：" + e.message;
+    document.getElementById("descStat").textContent = "读取失败：" + e.message;
+  } finally {
+    descBusy = false;
   }
 }
 
@@ -1665,30 +2006,28 @@ async function saveDescCard(card) {
     name: card.dataset.name,
     what: card.querySelector(".dwhat").value,
     fit: card.querySelector(".dfit").value,
-    dnote: card.querySelector(".dnote").value
+    dnote: card.querySelector(".dnote").value,
+    tags: JSON.parse(card.dataset.tags || "{}")
   };
   try {
-    await fetch("/api/media/desc", {
+    const r = await fetch("/api/media/desc", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
-    }).then(r => r.json());
+    }).then(x => x.json());
+    if (!r.ok) return;
     const done = !!body.what.trim();
     const tag = card.querySelector(".dtag");
     tag.className = "dtag " + (done ? "done" : "todo");
     tag.textContent = done ? "已描述" : "待描述";
-    if (descData) {
-      const it = (descData.items || []).find(x => x.name === body.name);
-      if (it) {
-        it.what = body.what;
-        it.fit = body.fit.split(/[，,]/).map(s => s.trim()).filter(Boolean);
-        it.dnote = body.dnote;
-        it.status = done ? "done" : "todo";
-      }
-      descData.done = (descData.items || []).filter(x => x.status === "done").length;
-      descData.todo = descData.total - descData.done;
-      paintDescStat(descData);
+    const it = descItems.find(x => x.name === body.name);
+    if (it) {
+      it.what = body.what;
+      it.fit = body.fit.split(/[，,]/).map(s => s.trim()).filter(Boolean);
+      it.dnote = body.dnote;
+      it.tags = body.tags;
+      it.status = done ? "done" : "todo";
     }
-  } catch (e) { /* 下次轮询会纠正 */ }
+  } catch (e) { /* 下次刷新纠正 */ }
 }
 
 document.getElementById("descGrid").addEventListener("input", (ev) => {
@@ -1698,26 +2037,179 @@ document.getElementById("descGrid").addEventListener("input", (ev) => {
   descSaveTimer = setTimeout(() => saveDescCard(card), 700);
 });
 
-document.getElementById("descFilter").addEventListener("change", () => descData && renderDesc(descData));
-document.getElementById("descSearch").addEventListener("input", () => descData && renderDesc(descData));
-document.getElementById("descReload").addEventListener("click", () => loadDesc());
+document.getElementById("descGrid").addEventListener("click", async (ev) => {
+  const x = ev.target.closest(".dtagx");
+  if (x) {
+    const card = x.closest(".dcard");
+    const tags = JSON.parse(card.dataset.tags || "{}");
+    const dim = x.dataset.dim, tag = x.dataset.tag;
+    tags[dim] = (tags[dim] || []).filter(v => v !== tag);
+    card.dataset.tags = JSON.stringify(tags);
+    x.remove();
+    await saveDescCard(card);
+    loadDesc(true);
+    return;
+  }
+  const ed = ev.target.closest("[data-tagedit]");
+  if (ed) openTagEditor(ed.closest(".dcard").dataset.name);
+});
+
+document.getElementById("tagBar").addEventListener("click", (ev) => {
+  const c = ev.target.closest(".tagchip");
+  if (!c) return;
+  const dim = c.dataset.dim, tag = c.dataset.tag;
+  const arr = descSel[dim] || (descSel[dim] = []);
+  const i = arr.indexOf(tag);
+  if (i >= 0) arr.splice(i, 1);
+  else arr.push(tag);
+  loadDesc(true);
+});
+
+document.getElementById("descStatus").addEventListener("change", () => loadDesc(true));
+document.getElementById("descSort").addEventListener("change", () => loadDesc(true));
+document.getElementById("descSearch").addEventListener("input", () => {
+  clearTimeout(descSaveTimer);
+  descSaveTimer = setTimeout(() => loadDesc(true), 250);
+});
+document.getElementById("descReload").addEventListener("click", () => loadDesc(true));
+document.getElementById("descMore").addEventListener("click", () => loadDesc(false));
+document.getElementById("descVocab").addEventListener("click", openVocab);
 
 document.getElementById("descCopy").addEventListener("click", async () => {
-  const d = descData || {};
-  const n = d.todo || 0;
+  const n = descTodo || 0;
   const txt = n
-    ? `给工作台的素材写描述：还有 ${n} 条待描述。请用 read_media 看四宫格图，再用 write_media_desc 写回 what、fit、note。`
-    : `工作台的素材描述已经写完（共 ${d.total || 0} 条），请抽查有没有写错的。`;
+    ? `给工作台的素材写描述：还有 ${n} 条待描述。请用 read_media 看四宫格图，再用 write_media_desc 写回 what、fit、note 和 tags。`
+    : `工作台的素材描述已经写完（共 ${descAll || 0} 条），请抽查有没有写错的。`;
   const ok = await copyText(txt);
   document.getElementById("descHint").innerHTML = ok
     ? "已复制。粘贴到对话框发给 AI 就行，写完点「刷新」。"
     : `浏览器拦了自动复制，请手动选中这句：<br><code style="user-select:all">${esc(txt)}</code>`;
 });
 
+/* ---------- 素材标签编辑 ---------- */
+let tagEditing = "", tagDraft = {};
+
+async function openTagEditor(name) {
+  const it = descItems.find(x => x.name === name);
+  if (!it) return;
+  tagEditing = name;
+  tagDraft = JSON.parse(JSON.stringify(it.tags || {}));
+  document.getElementById("tagName").textContent = name;
+  const v = await fetch(`/api/libraries/${curLibId}/vocab`, { cache: "no-store" }).then(r => r.json());
+  const labels = v.labels || {};
+  const order = v.order || [];
+  document.getElementById("tagBody").innerHTML = order.map(dim => {
+    const chips = (v.vocab[dim] || []).map(t => {
+      const on = (tagDraft[dim] || []).includes(t);
+      return `<button class="tagchip${on ? " on" : ""}" data-dim="${dim}" data-tag="${esc(t)}">${esc(t)}</button>`;
+    }).join("");
+    return `<div class="vocab-dim"><div class="hd"><b>${labels[dim] || dim}</b></div>
+      <div class="vocab-chips">${chips}</div></div>`;
+  }).join("");
+  document.getElementById("tagModal").classList.add("on");
+}
+
+document.getElementById("tagBody").addEventListener("click", (ev) => {
+  const c = ev.target.closest(".tagchip");
+  if (!c) return;
+  const dim = c.dataset.dim, tag = c.dataset.tag;
+  const arr = tagDraft[dim] || (tagDraft[dim] = []);
+  const i = arr.indexOf(tag);
+  if (i >= 0) arr.splice(i, 1);
+  else arr.push(tag);
+  c.classList.toggle("on");
+});
+
+document.getElementById("tagSave").addEventListener("click", async () => {
+  const it = descItems.find(x => x.name === tagEditing);
+  if (!it) return;
+  const r = await fetch("/api/media/desc", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: tagEditing, what: it.what, fit: it.fit, dnote: it.dnote, tags: tagDraft })
+  }).then(x => x.json());
+  if (r.ok) {
+    it.tags = tagDraft;
+    document.getElementById("tagModal").classList.remove("on");
+    loadDesc(true);
+  } else {
+    alert(r.msg || "保存失败");
+  }
+});
+
+/* ---------- 标签词表编辑 ---------- */
+let vocabDraft = {}, vocabLabels = {}, vocabOrder = [];
+
+async function openVocab() {
+  const v = await fetch(`/api/libraries/${curLibId}/vocab`, { cache: "no-store" }).then(r => r.json());
+  vocabDraft = JSON.parse(JSON.stringify(v.vocab || {}));
+  vocabLabels = v.labels || {};
+  vocabOrder = v.order || [];
+  renderVocab();
+  document.getElementById("vocabModal").classList.add("on");
+}
+
+function renderVocab() {
+  document.getElementById("vocabBody").innerHTML = vocabOrder.map(dim => `
+    <div class="vocab-dim" data-dim="${dim}">
+      <div class="hd"><b>${vocabLabels[dim] || dim}</b><span>${(vocabDraft[dim] || []).length} 个</span></div>
+      <div class="vocab-chips">${(vocabDraft[dim] || []).map(t =>
+        `<span class="vchip">${esc(t)}<button data-del="${esc(t)}" title="删除">×</button></span>`).join("")}</div>
+      <div class="vocab-add">
+        <input placeholder="新增标签，回车添加">
+        <button data-add="1">添加</button>
+      </div>
+    </div>`).join("");
+}
+
+function vocabAdd(dim, inp) {
+  const v = inp.value.trim();
+  if (!v) return;
+  const arr = vocabDraft[dim] || (vocabDraft[dim] = []);
+  if (!arr.includes(v)) arr.push(v);
+  renderVocab();
+}
+
+document.getElementById("vocabBody").addEventListener("click", (ev) => {
+  const del = ev.target.closest("[data-del]");
+  if (del) {
+    const dim = del.closest(".vocab-dim").dataset.dim;
+    vocabDraft[dim] = (vocabDraft[dim] || []).filter(t => t !== del.dataset.del);
+    renderVocab();
+    return;
+  }
+  const add = ev.target.closest("[data-add]");
+  if (add) {
+    const box = add.closest(".vocab-add");
+    vocabAdd(add.closest(".vocab-dim").dataset.dim, box.querySelector("input"));
+  }
+});
+document.getElementById("vocabBody").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
+    ev.preventDefault();
+    vocabAdd(ev.target.closest(".vocab-dim").dataset.dim, ev.target);
+  }
+});
+
+document.getElementById("vocabSave").addEventListener("click", async () => {
+  const r = await fetch(`/api/libraries/${curLibId}/vocab`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vocab: vocabDraft })
+  }).then(x => x.json());
+  if (r.ok) {
+    document.getElementById("vocabModal").classList.remove("on");
+    loadDesc(true);
+  } else {
+    alert(r.msg || "保存失败");
+  }
+});
+
 setInterval(() => {
   const box = document.getElementById("tabDesc");
-  if (box.style.display !== "none" && !document.hidden) loadDesc(true);
-}, 5000);
+  if (box.style.display !== "none" && !document.hidden &&
+      !document.getElementById("descGrid").contains(document.activeElement)) {
+    loadDesc(true);
+  }
+}, 8000);
 
 /* ---------- 封面 ---------- */
 let coverConf = null, coverImages = [], coverTimer = null, cpKind = "all", cpKw = "";
@@ -1944,6 +2436,8 @@ document.getElementById("coverPick2").addEventListener("click", openCoverPicker)
     .then(d => { coverExported = !!d.exported; })
     .catch(() => {});
 
+  loadContext();
+
   if (location.hash === "#media") {
     document.querySelector('[data-tab="media"]').click();
   } else if (location.hash === "#shots") {
@@ -1957,5 +2451,6 @@ document.getElementById("coverPick2").addEventListener("click", openCoverPicker)
   }
 })();
 </script>
+
 </body>
 </html>

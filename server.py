@@ -11,21 +11,39 @@ import threading
 import time
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
 
 import edge_tts
 import media
+import store
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DOC = os.path.join(BASE, "doc.txt")
-SENT = os.path.join(BASE, "sentences.json")
-AUDIO = os.path.join(BASE, "audio")
-SHEETS = os.path.join(BASE, "sheets")
-CLIPS = os.path.join(BASE, "clips")
-OUT = os.path.join(BASE, "out")
+DOC = SENT = AUDIO = SHEETS = CLIPS = OUT = SHOTS = SCAN_FILE = DESC_FILE = ""
 BGM = os.path.join(BASE, "bgm")
-SHOTS = os.path.join(BASE, "shots.json")
-SCAN_FILE = os.path.join(BASE, "scan_result.json")
+SAMPLE_BG = SAMPLE_META = ""
 PORT = 8780
+
+
+def reload_paths():
+    """切库/切项目后重新绑定所有数据路径。"""
+    global DOC, SENT, AUDIO, SHEETS, CLIPS, OUT, SHOTS, SCAN_FILE, SAMPLE_BG, SAMPLE_META, DESC_FILE
+    lib = store.cur_library()
+    proj = store.cur_project()
+    if not proj:
+        proj = store.create_project("默认项目", lib["id"])
+    DOC = store.proj_file(proj["id"], "doc.txt")
+    SENT = store.proj_file(proj["id"], "sentences.json")
+    SHOTS = store.proj_file(proj["id"], "shots.json")
+    AUDIO = store.proj_file(proj["id"], "audio")
+    CLIPS = store.proj_file(proj["id"], "clips")
+    OUT = store.proj_file(proj["id"], "out")
+    SHEETS = store.lib_file(lib["id"], "sheets")
+    SCAN_FILE = store.lib_file(lib["id"], "scan_result.json")
+    DESC_FILE = store.lib_file(lib["id"], "media_index.json")
+    SAMPLE_BG = os.path.join(OUT, "_sample_bg.jpg")
+    SAMPLE_META = os.path.join(OUT, "_sample.json")
+    for d in (AUDIO, CLIPS, OUT, SHEETS):
+        os.makedirs(d, exist_ok=True)
 
 SCAN = {"running": False, "total": 0, "done": 0, "items": [],
         "error": "", "dir": "", "aspect": "portrait"}
@@ -45,10 +63,6 @@ def list_bgm():
             out.append({"name": fn, "path": os.path.join(BGM, fn),
                         "size": os.path.getsize(os.path.join(BGM, fn))})
     return out
-
-
-SAMPLE_BG = os.path.join(OUT, "_sample_bg.jpg")
-SAMPLE_META = os.path.join(OUT, "_sample.json")
 
 
 def sample_source():
@@ -102,8 +116,6 @@ VOICES = [
     {"id": "zh-CN-shaanxi-XiaoniNeural", "name": "小妮", "sex": "女", "style": "陕西话"},
 ]
 
-os.makedirs(AUDIO, exist_ok=True)
-
 DEFAULT_VOICE = "zh-CN-YunjianNeural"
 
 
@@ -119,11 +131,35 @@ def scan_items():
     return items
 
 
+def load_desc():
+    try:
+        with open(DESC_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        return {}
+    if isinstance(d.get("items"), dict):
+        return d["items"]
+    return d if isinstance(d, dict) else {}
+
+
+def save_desc(items):
+    os.makedirs(os.path.dirname(DESC_FILE), exist_ok=True)
+    tmp = DESC_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"items": items}, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, DESC_FILE)
+
+
+def _tags_of(d):
+    t = (d or {}).get("tags") or {}
+    return {k: [str(x) for x in (t.get(k) or []) if str(x).strip()]
+            for k in store.DIM_ORDER}
+
+
 def desc_rows():
     """素材 + 语义描述合并成页面要的一张表"""
-    import media as _media
     items = [x for x in scan_items() if x.get("verdict") != "drop"]
-    idx = _media.load_index()
+    idx = load_desc()
     rows, done = [], 0
     seen = set()
     for x in items:
@@ -137,12 +173,102 @@ def desc_rows():
             "sheet": x.get("sheet", ""), "verdict": x.get("verdict", ""),
             "note": x.get("note", ""),
             "what": what, "fit": d.get("fit") or [], "dnote": d.get("note", ""),
+            "tags": _tags_of(d),
             "at": d.get("at", ""), "by": d.get("by", ""),
             "status": "done" if what else "todo",
         })
         done += 1 if what else 0
     orphan = [n for n in idx if n not in seen]
     return rows, done, orphan
+
+
+def _use_count():
+    try:
+        with open(SHOTS, encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+    except Exception:
+        items = []
+    c = {}
+    for s in items:
+        m = s.get("media") or ""
+        if m:
+            c[m] = c.get(m, 0) + 1
+    return c
+
+
+def parse_tag_filter(raw):
+    sel = {}
+    for part in (raw or "").split("|"):
+        if ":" not in part:
+            continue
+        dim, vals = part.split(":", 1)
+        dim = dim.strip()
+        if dim not in store.DIM_ORDER:
+            continue
+        sel[dim] = [v.strip() for v in vals.split(",") if v.strip()]
+    return sel
+
+
+def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all"):
+    rows, _, _ = desc_rows()
+    use = _use_count()
+    sel = parse_tag_filter(tags)
+    q = (q or "").strip().lower()
+    for r in rows:
+        r["use"] = use.get(r["name"], 0)
+
+    def hit(r):
+        if q:
+            blob = " ".join([r.get("what") or "", " ".join(r.get("fit") or []),
+                             " ".join(sum((r.get("tags") or {}).values(), []))]).lower()
+            if q not in blob:
+                return False
+        for dim, vals in sel.items():
+            if vals and not (set(vals) & set((r.get("tags") or {}).get(dim) or [])):
+                return False
+        return True
+
+    filtered = [r for r in rows if hit(r)]
+    if status == "todo":
+        filtered = [r for r in filtered if r.get("status") != "done"]
+    elif status == "done":
+        filtered = [r for r in filtered if r.get("status") == "done"]
+
+    if sort == "dur":
+        filtered.sort(key=lambda r: -(r.get("dur") or 0))
+    elif sort == "recent":
+        filtered.sort(key=lambda r: r.get("at") or "", reverse=True)
+    elif sort == "use":
+        filtered.sort(key=lambda r: (-r.get("use", 0), r.get("name", "")))
+    elif q:
+        def score(r):
+            s = (r.get("what") or "").lower().count(q) * 5
+            s += sum(1 for f in (r.get("fit") or []) if q in str(f).lower()) * 3
+            s += sum(1 for v in sum((r.get("tags") or {}).values(), []) if q in v.lower()) * 2
+            return -s
+        filtered.sort(key=score)
+
+    facet = {k: {} for k in store.DIM_ORDER}
+    for r in filtered:
+        for k, vals in (r.get("tags") or {}).items():
+            for v in vals:
+                facet.setdefault(k, {})[v] = facet[k].get(v, 0) + 1
+
+    total = len(filtered)
+    page = filtered[offset:offset + limit]
+    done = sum(1 for r in rows if r.get("status") == "done")
+    return {"ok": True, "items": page, "total": total, "offset": offset,
+            "limit": limit, "facet": facet, "selected": sel,
+            "all": len(rows), "done": done, "todo": len(rows) - done}
+
+
+def vocab_usage():
+    counts = {k: {} for k in store.DIM_ORDER}
+    for d in load_desc().values():
+        for k, vals in _tags_of(d).items():
+            for v in vals:
+                counts[k][v] = counts[k].get(v, 0) + 1
+    return counts
 
 
 def read_doc():
@@ -474,6 +600,47 @@ class H(BaseHTTPRequestHandler):
             self._json({"ok": True, "items": rows, "total": len(rows),
                         "done": done, "todo": len(rows) - done,
                         "orphan": orphan, "dir": SCAN.get("dir") or ""})
+        elif p == "/api/context":
+            lib = store.cur_library()
+            proj = store.cur_project()
+            self._json({"ok": True,
+                        "library": {"id": lib["id"], "name": lib["name"], "root": lib.get("root", "")},
+                        "project": ({"id": proj["id"], "name": proj["name"], "library": proj["library"]}
+                                    if proj else None),
+                        "libraries": store.list_libraries(),
+                        "projects": store.list_projects(lib["id"])})
+        elif p == "/api/libraries":
+            self._json({"ok": True, "items": store.list_libraries(),
+                        "current": store.get_state()})
+        elif p == "/api/media":
+            qs = parse_qs(urlparse(self.path).query)
+            q = (qs.get("q") or [""])[0]
+            tags = (qs.get("tags") or [""])[0]
+            sort = (qs.get("sort") or ["relevance"])[0]
+            status = (qs.get("status") or ["all"])[0]
+            try:
+                offset = max(0, int((qs.get("offset") or ["0"])[0]))
+                limit = max(1, min(500, int((qs.get("limit") or ["60"])[0])))
+            except ValueError:
+                offset, limit = 0, 60
+            self._json(media_query(q, tags, sort, offset, limit, status))
+        elif p.startswith("/api/libraries/"):
+            seg = p[len("/api/libraries/"):].split("/")
+            lid = seg[0]
+            lib = store.get_library(lid)
+            if not lib:
+                self._json({"error": "库不存在"}, 404)
+            elif len(seg) > 1 and seg[1] == "vocab":
+                self._json({"ok": True, "vocab": lib["vocab"],
+                            "aliases": lib.get("aliases") or {},
+                            "labels": store.DIM_LABELS, "order": store.DIM_ORDER,
+                            "usage": vocab_usage()})
+            else:
+                self._json({"ok": True, "library": lib,
+                            "projects": store.list_projects(lid)})
+        elif p == "/api/projects":
+            qs = parse_qs(urlparse(self.path).query)
+            self._json({"ok": True, "items": store.list_projects((qs.get("library") or [""])[0] or None)})
         else:
             self._json({"error": "not found"}, 404)
 
@@ -545,17 +712,23 @@ class H(BaseHTTPRequestHandler):
             SCAN.update({"running": True, "total": 0, "done": 0, "items": [],
                          "error": "", "dir": root, "aspect": aspect})
 
+            lid = (store.cur_library() or {}).get("id", "")
+            scan_file = store.lib_file(lid, "scan_result.json") if lid else SCAN_FILE
+            sheet_dir = store.lib_file(lid, "sheets") if lid else SHEETS
+
             def job():
                 log = os.path.join(BASE, "_scan.log")
                 try:
-                    items = media.scan(root, aspect, SHEETS, SCAN, workers=4)
+                    items = media.scan(root, aspect, sheet_dir, SCAN, workers=4)
                     with open(log, "w", encoding="utf-8") as f:
                         f.write("returned %d items (total=%s done=%s)\n"
                                 % (len(items), SCAN.get("total"), SCAN.get("done")))
-                    with open(SCAN_FILE, "w", encoding="utf-8") as f:
+                    with open(scan_file, "w", encoding="utf-8") as f:
                         json.dump({"items": items, "dir": root, "aspect": aspect,
                                    "at": datetime.now().isoformat(timespec="seconds")},
                                   f, ensure_ascii=False)
+                    if lid:
+                        store.update_library(lid, {"root": root, "aspect": aspect})
                     if SCAN.get("job") == job_id:
                         SCAN["items"] = items
                 except BaseException as e:
@@ -704,13 +877,115 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
+        if p == "/api/libraries":
+            name = (body.get("name") or "").strip()
+            if not name:
+                self._json({"ok": False, "msg": "库名不能为空"}, 400)
+                return
+            root = (body.get("root") or "").strip()
+            vocab = None
+            src = body.get("vocab_from") or ""
+            if src:
+                l = store.get_library(src)
+                if l:
+                    vocab = l["vocab"]
+            lib = store.create_library(name, root, body.get("aspect") or "portrait", vocab)
+            if body.get("switch", True):
+                store.switch(lib["id"])
+                reload_paths()
+                SCAN.update({"running": False, "total": 0, "done": 0, "items": [],
+                             "error": "", "dir": root, "aspect": body.get("aspect") or "portrait"})
+            self._json({"ok": True, "library": lib, "current": store.get_state()})
+            return
+
+        if p == "/api/libraries/switch":
+            if SCAN.get("running"):
+                self._json({"ok": False, "msg": "正在扫描，等扫完再切库"}, 409)
+                return
+            try:
+                st = store.switch(body.get("library"), body.get("project"))
+            except ValueError as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+                return
+            reload_paths()
+            lib = store.cur_library()
+            SCAN.update({"running": False, "total": 0, "done": 0, "items": [], "error": "",
+                         "dir": lib.get("root", ""), "aspect": lib.get("aspect", "portrait")})
+            RENDER.update({"running": False, "stage": "", "msg": "", "log": [],
+                           "url": "", "at": "", "error": ""})
+            self._json({"ok": True, "current": st, "library": lib})
+            return
+
+        if p.startswith("/api/libraries/"):
+            seg = p[len("/api/libraries/"):].split("/")
+            lid = seg[0]
+            if not store.get_library(lid):
+                self._json({"ok": False, "msg": "库不存在"}, 404)
+                return
+            if len(seg) > 1 and seg[1] == "vocab":
+                vocab = body.get("vocab")
+                if isinstance(vocab, dict):
+                    clean = {k: [str(x).strip() for x in (vocab.get(k) or []) if str(x).strip()]
+                             for k in store.DIM_ORDER}
+                    store.update_library(lid, {"vocab": clean,
+                                               "aliases": body.get("aliases") or {}})
+                renames = body.get("renames") or {}
+                if renames and lid == (store.cur_library() or {}).get("id"):
+                    idx = load_desc()
+                    for d in idx.values():
+                        tags = d.get("tags") or {}
+                        for dim, mapping in renames.items():
+                            if dim in tags and isinstance(mapping, dict):
+                                tags[dim] = [mapping.get(v, v) for v in tags[dim]]
+                        d["tags"] = tags
+                    save_desc(idx)
+                self._json({"ok": True, "library": store.get_library(lid)})
+                return
+            if body.get("action") == "delete":
+                try:
+                    store.delete_library(lid)
+                except ValueError as e:
+                    self._json({"ok": False, "msg": str(e)}, 400)
+                    return
+                reload_paths()
+                self._json({"ok": True, "current": store.get_state()})
+                return
+            patch = {k: body[k] for k in ("name", "root", "aspect") if k in body}
+            lib = store.update_library(lid, patch)
+            self._json({"ok": True, "library": lib})
+            return
+
+        if p == "/api/projects":
+            lib = store.cur_library()
+            name = (body.get("name") or "").strip()
+            if not name:
+                self._json({"ok": False, "msg": "项目名不能为空"}, 400)
+                return
+            proj = store.create_project(name, body.get("library") or lib["id"])
+            if body.get("switch", True):
+                store.switch(project=proj["id"])
+                reload_paths()
+            self._json({"ok": True, "project": proj, "current": store.get_state()})
+            return
+
+        if p == "/api/projects/switch":
+            try:
+                st = store.switch(project=body.get("project"))
+            except ValueError as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+                return
+            reload_paths()
+            self._json({"ok": True, "current": st})
+            return
+
         if p == "/api/media/desc":
-            import media as _media
             rows = body.get("items")
             if rows is None:
                 rows = [body] if body.get("name") else []
             meta = {x.get("name"): x for x in scan_items()}
-            idx = _media.load_index()
+            idx = load_desc()
+            lib = store.cur_library() or {}
+            vocab = lib.get("vocab") or {}
             saved = 0
             for r in rows:
                 name = (r.get("name") or "").strip()
@@ -725,6 +1000,15 @@ class H(BaseHTTPRequestHandler):
                 fit = r.get("fit") or []
                 if isinstance(fit, str):
                     fit = [s.strip() for s in fit.replace("，", ",").split(",") if s.strip()]
+                tags_in = r.get("tags") or {}
+                tags, pending = {}, []
+                for dim in store.DIM_ORDER:
+                    vals = tags_in.get(dim) or []
+                    if isinstance(vals, str):
+                        vals = [s.strip() for s in vals.replace("，", ",").split(",") if s.strip()]
+                    allowed = set(vocab.get(dim) or [])
+                    tags[dim] = [v for v in vals if v in allowed]
+                    pending += [v for v in vals if v not in allowed]
                 idx[name] = {
                     "what": what,
                     "fit": [str(s).strip() for s in fit if str(s).strip()][:8],
@@ -732,11 +1016,13 @@ class H(BaseHTTPRequestHandler):
                     "kind": m.get("kind", ""),
                     "dur": m.get("dur", 0),
                     "shape": "竖" if (m.get("h") or 0) > (m.get("w") or 0) else "横",
+                    "tags": tags,
+                    "pending": pending,
                     "at": datetime.now().isoformat(timespec="seconds"),
                     "by": "manual", "status": "done",
                 }
                 saved += 1
-            _media.save_index(idx)
+            save_desc(idx)
             self._json({"ok": True, "saved": saved})
             return
 
@@ -786,7 +1072,11 @@ class H(BaseHTTPRequestHandler):
             if bgm and not os.path.exists(bgm):
                 bgm = ""
 
-            cmd = [sys.executable, os.path.join(BASE, "render.py"), "all", "--reuse"]
+            proj = store.cur_project()
+            lib = store.cur_library()
+            cmd = [sys.executable, os.path.join(BASE, "render.py"), "all", "--reuse",
+                   "--project", os.path.join(store.PROJS, proj["id"]),
+                   "--scan", store.lib_file(lib["id"], "scan_result.json")]
             try:
                 res = 540 if int(body.get("res") or 1080) <= 540 else 1080
             except (TypeError, ValueError):
@@ -948,6 +1238,8 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    store.ensure()
+    reload_paths()
     port = PORT
     httpd = None
     for p in range(PORT, PORT + 10):
