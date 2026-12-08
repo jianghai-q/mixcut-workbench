@@ -396,6 +396,11 @@ audio{flex:1;min-width:220px;height:34px}
 .librow.on{background:var(--accent-soft);color:var(--accent)}
 .librow .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .librow .c{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.libren{
+  border:none;background:none;color:var(--faint);font-size:10.5px;
+  cursor:pointer;padding:2px 4px;white-space:nowrap;
+}
+.libren:hover{color:var(--accent)}
 .libnew{
   width:100%;text-align:left;border:none;background:none;padding:8px;font-size:12.5px;
   color:var(--accent);cursor:pointer;border-top:1px solid var(--line);margin-top:4px;
@@ -1854,6 +1859,7 @@ async function loadContext() {
     document.getElementById("libList").innerHTML = curLibs.map(l =>
       `<div class="librow${l.id === curLibId ? " on" : ""}" data-lib="${l.id}">
         <span class="n">${esc(l.name)}</span><span class="c">${l.media} 条</span>
+        <button class="libren" data-ren="${l.id}" title="改名">改名</button>
       </div>`).join("");
     document.getElementById("libVocabFrom").innerHTML =
       `<option value="">使用默认模板</option>` +
@@ -1870,6 +1876,18 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#libPick")) document.getElementById("libPop").classList.remove("on");
 });
 document.getElementById("libList").addEventListener("click", async (ev) => {
+  const ren = ev.target.closest("[data-ren]");
+  if (ren) {
+    const row = curLibs.find(l => l.id === ren.dataset.ren);
+    const name = prompt("库名", row ? row.name : "");
+    if (!name || !name.trim()) return;
+    await fetch("/api/libraries/" + ren.dataset.ren, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() })
+    });
+    location.reload();
+    return;
+  }
   const row = ev.target.closest("[data-lib]");
   if (!row || row.dataset.lib === curLibId) return;
   await fetch("/api/libraries/switch", {
