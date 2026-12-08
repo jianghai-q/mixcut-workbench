@@ -126,6 +126,7 @@ TOOLS = [
         "name": "write_media_desc",
         "description": (
             "写入素材语义描述。传 items 数组，每项 {name, what, fit, note, tags}：\n"
+            "补标签时可以只传 {name, tags}，what / fit / note 会自动沿用旧值，不会被清空。\n"
             "- name：素材文件名，必须和 read_media 返回的一致\n"
             "- what：这段素材拍的是什么。写具体的人、物、地、动作，例如"
             "「商场中庭的活动展台，几张长桌摆着手工作品，家长带孩子驻足」。"
@@ -146,7 +147,8 @@ TOOLS = [
                         "type": "object",
                         "properties": {
                             "name": {"type": "string", "description": "素材文件名"},
-                            "what": {"type": "string", "description": "拍的是什么：人、物、地、动作"},
+                            "what": {"type": "string",
+                                     "description": "拍的是什么。新建描述必填；补标签时可省略，沿用旧值"},
                             "fit": {
                                 "type": "array",
                                 "items": {"type": "string"},
@@ -165,7 +167,7 @@ TOOLS = [
                                 },
                             },
                         },
-                        "required": ["name", "what"],
+                        "required": ["name"],
                     },
                 }
             },
@@ -365,27 +367,33 @@ def write_media_desc(items):
         if name not in vids:
             miss.append(name)
             continue
-        fit = row.get("fit") or []
-        if isinstance(fit, str):
-            fit = [s.strip() for s in fit.replace("，", ",").split(",") if s.strip()]
-        what = (row.get("what") or "").strip()
+        meta = vids[name]
+        old = bucket.get(name) or {}
+        what = (row.get("what") if "what" in row else old.get("what") or "").strip()
         if not what:
             miss.append(name + "（缺 what）")
             continue
-        meta = vids[name]
-        tags_in = row.get("tags") or {}
-        tags, pending = {}, []
-        for dim in store.DIM_ORDER:
-            vals = tags_in.get(dim) or []
-            if isinstance(vals, str):
-                vals = [s.strip() for s in vals.replace("，", ",").split(",") if s.strip()]
-            allowed = set(vocab.get(dim) or [])
-            tags[dim] = [v for v in vals if v in allowed]
-            pending += [v for v in vals if v not in allowed]
+        fit = row["fit"] if "fit" in row else (old.get("fit") or [])
+        if isinstance(fit, str):
+            fit = [s.strip() for s in fit.replace("，", ",").split(",") if s.strip()]
+        note = row["note"] if "note" in row else old.get("note", "")
+        tags_in = row.get("tags")
+        if tags_in is None:
+            tags = old.get("tags") or {}
+            pending = old.get("pending") or []
+        else:
+            tags, pending = {}, []
+            for dim in store.DIM_ORDER:
+                vals = tags_in.get(dim) or []
+                if isinstance(vals, str):
+                    vals = [s.strip() for s in vals.replace("，", ",").split(",") if s.strip()]
+                allowed = set(vocab.get(dim) or [])
+                tags[dim] = [v for v in vals if v in allowed]
+                pending += [v for v in vals if v not in allowed]
         bucket[name] = {
             "what": what,
             "fit": [s.strip() for s in fit if str(s).strip()][:8],
-            "note": (row.get("note") or "").strip(),
+            "note": (note or "").strip(),
             "kind": meta["kind"],
             "dur": meta.get("dur", 0),
             "shape": "竖" if meta["h"] > meta["w"] else "横",
