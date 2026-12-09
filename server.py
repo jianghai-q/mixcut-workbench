@@ -1267,6 +1267,9 @@ def main():
     with open(os.path.join(BASE, ".port"), "w", encoding="utf-8") as f:
         f.write(str(port))
     print("READY http://127.0.0.1:%d" % port, flush=True)
+    if "--open" in sys.argv:          # 给启动脚本用：端口定了再开浏览器
+        import webbrowser
+        webbrowser.open("http://127.0.0.1:%d/" % port)
     httpd.serve_forever()
 
 
