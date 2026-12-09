@@ -52,6 +52,10 @@ def reload_paths():
     # media 模块的默认路径也跟库走，避免扫描/索引写回工作台根目录
     media.INDEX_FILE = DESC_FILE
     media.CACHE_FILE = store.lib_file(lib["id"], "media_cache.json")
+    try:
+        ensure_plan()        # 老项目：把现有画面反推成划分决策
+    except Exception:
+        pass
 
 SCAN = {"running": False, "total": 0, "done": 0, "items": [],
         "error": "", "dir": "", "aspect": "portrait"}
@@ -335,10 +339,6 @@ async def synth(text, voice, path):
     return bounds
 
 
-SHARE_SEC = 0.75     # 低于此：与邻句共用画面
-SPLIT_SEC = 1.8      # 高于此：一句话拆多画面
-
-
 def _plain(s):
     return re.sub(r"[\s%s]" % re.escape(ALL_PUNCT), "", s)
 
@@ -550,6 +550,89 @@ def write_shots(data):
     os.replace(tmp, SHOTS)
 
 
+def read_sents():
+    try:
+        with open(SENT, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def write_sents(data):
+    tmp = SENT + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, SENT)
+
+
+def ensure_plan():
+    """老项目：从现有画面反推「哪几句共用、每段拆几刀」，只做一次"""
+    if not (os.path.exists(SENT) and os.path.exists(SHOTS)):
+        return False
+    sd, sh = read_sents(), read_shots()
+    items = sd.get("items") or []
+    shots = sh.get("items") or []
+    if not items or not shots:
+        return False
+    if any("parts" in it or "join_next" in it for it in items):
+        return False
+
+    by_n = {it["n"]: it for it in items}
+    groups = {}
+    for s in shots:
+        key = tuple(s.get("sents") or [])
+        if key:
+            groups.setdefault(key, []).append(s)
+    for key, rows in groups.items():
+        first = by_n.get(key[0])
+        if not first:
+            continue
+        first["parts"] = len(rows)
+        for n in key[:-1]:
+            if n in by_n:
+                by_n[n]["join_next"] = True
+    for it in items:
+        it.setdefault("parts", 1)
+        it.setdefault("join_next", False)
+    write_sents(sd)
+    return True
+
+
+SHOT_FIELDS = ("media", "src_in", "src_out", "trans", "black", "note")
+
+
+def rebuild_shots(sents, old_items):
+    """按决策重建画面，尽量把已配的素材带过去。
+
+    句子集合完全一样 → 按第几段对应；合并或拆分 → 取包含在其中的老画面的素材。
+    """
+    new = media.split_shots(sents)
+    buckets = {}
+    for o in old_items:
+        key = tuple(o.get("sents") or [])
+        if key:
+            buckets.setdefault(key, []).append(o)
+
+    for s in new:
+        key = tuple(s["sents"])
+        o = None
+        if key in buckets:
+            olds = buckets[key]
+            o = olds[s["part"] - 1] if len(olds) >= s["part"] else olds[0]
+        else:
+            cand = [x for k, xs in buckets.items() if k and set(k) <= set(key) for x in xs]
+            cand.sort(key=lambda x: (x.get("sents") or [0])[0])
+            o = next((x for x in cand if x.get("media")), cand[0] if cand else None)
+        if o:
+            for f in SHOT_FIELDS:
+                if o.get(f) not in (None, ""):
+                    s[f] = o[f]
+
+    kept = sum(1 for s in new if s.get("media"))
+    missing = len(new) - kept
+    return new, kept, missing
+
+
 def media_map():
     """素材文件名 -> 元数据（含绝对路径），用于校验和取片段"""
     out = {}
@@ -657,6 +740,14 @@ class H(BaseHTTPRequestHandler):
             self._json(SCAN)
         elif p == "/api/shots":
             d = read_shots()
+            sd = read_sents()
+            by_n = {it["n"]: it for it in (sd.get("items") or [])}
+            if by_n:
+                # 合并状态存在句子上，读的时候贴回画面，前端不用再拉一次
+                for s in d.get("items") or []:
+                    last = (s.get("sents") or [s.get("n")])[-1]
+                    s["join_next"] = bool(by_n.get(last, {}).get("join_next"))
+                d["sents_total"] = len(by_n)
             if d.get("items"):
                 refresh_shot_checks(d)   # 规则可能改过，读的时候重算一遍，别拿旧统计
             self._json(d)
@@ -933,18 +1024,76 @@ class H(BaseHTTPRequestHandler):
             if not os.path.exists(SENT):
                 self._json({"ok": False, "msg": "还没有短句"}, 400)
                 return
-            with open(SENT, encoding="utf-8") as f:
-                sd = json.load(f)
+            sd = read_sents()
             sents = sd.get("items") or []
             if not sents or "start" not in sents[0]:
                 self._json({"ok": False, "msg": "先算时码，才有画面时间轴"}, 400)
                 return
-            out = {"items": media.split_shots(sents),
+            items, kept, missing = rebuild_shots(sents, read_shots().get("items") or [])
+            out = {"items": items,
                    "built_at": datetime.now().isoformat(timespec="seconds"),
-                   "total": sd.get("total", 0)}
+                   "total": sd.get("total", 0), "sents_total": len(sents)}
             refresh_shot_checks(out)
             write_shots(out)
-            self._json(out)
+            self._json({"ok": True, "kept": kept, "missing": missing, **out})
+            return
+
+        if p == "/api/shots/plan":
+            action = (body.get("action") or "").strip()
+            try:
+                n = int(body.get("n") or 0)
+            except (TypeError, ValueError):
+                n = 0
+            sd = read_sents()
+            items = sd.get("items") or []
+            if not items:
+                self._json({"ok": False, "msg": "先拆句"}, 400)
+                return
+            by_n = {it["n"]: it for it in items}
+
+            def group_start(num):
+                while num - 1 in by_n and by_n[num - 1].get("join_next"):
+                    num -= 1
+                return num
+
+            if action == "reset":
+                for it in items:
+                    it["parts"] = 1
+                    it["join_next"] = False
+                focus = items[0]["n"]
+            elif action == "parts":
+                first = by_n.get(group_start(n))
+                if not first:
+                    self._json({"ok": False, "msg": "找不到句子 %d" % n}, 404)
+                    return
+                first["parts"] = max(1, min(media.MAX_PARTS, int(body.get("parts") or 1)))
+                focus = first["n"]
+            elif action == "join":
+                hit = by_n.get(n)
+                if not hit:
+                    self._json({"ok": False, "msg": "找不到句子 %d" % n}, 404)
+                    return
+                turning_on = not hit.get("join_next", False)
+                hit["join_next"] = turning_on
+                if turning_on:
+                    # 共用 = 一个画面；原来拆过刀的，合并时归 1
+                    first = by_n.get(group_start(n))
+                    if first:
+                        first["parts"] = 1
+                focus = group_start(n)
+            else:
+                self._json({"ok": False, "msg": "未知操作"}, 400)
+                return
+
+            write_sents(sd)
+            shots, kept, missing = rebuild_shots(items, read_shots().get("items") or [])
+            out = {"items": shots,
+                   "built_at": datetime.now().isoformat(timespec="seconds"),
+                   "total": sd.get("total", 0), "sents_total": len(items)}
+            refresh_shot_checks(out)
+            write_shots(out)
+            self._json({"ok": True, "focus": focus, "kept": kept,
+                        "missing": missing, **out})
             return
 
         if p == "/api/shots/assign":
@@ -1403,8 +1552,13 @@ class H(BaseHTTPRequestHandler):
 
             share = split = 0
             for it in items:
-                d = it["dur"]
-                it["flag"] = "share" if d < SHARE_SEC else ("split" if d > SPLIT_SEC else "")
+                # 标记跟着划分决策走，不再按时长猜
+                if it.get("join_next"):
+                    it["flag"] = "share"
+                elif int(it.get("parts") or 1) > 1:
+                    it["flag"] = "split"
+                else:
+                    it["flag"] = ""
                 share += it["flag"] == "share"
                 split += it["flag"] == "split"
 

@@ -262,6 +262,17 @@ audio{flex:1;min-width:220px;height:34px}
 .sd-status{font-size:11.5px;line-height:1.65;color:var(--muted);background:#f8fafc;border-radius:8px;padding:8px 10px;border:1px solid #eef2f7}
 .sd-status.bad{color:var(--red);background:#fff5f5;border-color:#fde2e2}
 .sd-status.black{color:#334155;background:#f1f5f9}
+.plan-parts{display:flex;gap:4px}
+.plan-parts button{
+  flex:1;border:1px solid var(--line);background:#fff;border-radius:6px;
+  padding:4px 0;font-size:12px;color:var(--muted);cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.plan-parts button:hover:not(:disabled){border-color:#c7d2fe;color:var(--accent)}
+.plan-parts button.on{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent);font-weight:600}
+.plan-parts button:disabled{opacity:.35;cursor:not-allowed}
+.plan-join{width:100%;text-align:center;margin-top:6px}
+.plan-join.on{border-color:#c7d2fe;background:var(--accent-soft);color:var(--accent)}
+.plan-join:disabled{opacity:.45;cursor:not-allowed}
 
 /* 素材选择器 */
 .picker{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:70;display:none;align-items:center;justify-content:center;padding:28px}
@@ -774,7 +785,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
     <section id="tabShots" style="display:none">
       <div class="shot-bar">
-        <button class="gen" id="buildShots">生成时间轴</button>
+        <button class="gen" id="buildShots">按当前划分重建</button>
+        <button class="sbtn" id="resetPlan">全部还原为一句一画面</button>
         <button class="sbtn" id="matchCopy">复制「配素材」的话</button>
         <span class="shot-stat" id="shotStat">还没有分镜。先在第 4 步扫好素材、在第 1 步算好时码，再点生成。</span>
       </div>
@@ -1370,9 +1382,10 @@ function renderShots(j) {
   }
 
   const filled = items.filter(s => s.media).length;
+  const longest = Math.max(...items.map(x => x.dur));
   stat.innerHTML =
     `已配 <b>${filled}/${items.length}</b> · ` +
-    `<b>${st.shots}</b> 个画面 · <b>${st.total_dur}</b> 秒 · 横屏 ${st.landscape} · ` +
+    `<b>${st.shots}</b> 个画面 · <b>${j.sents_total || items.length}</b> 句 · <b>${st.total_dur}</b> 秒 · 最长 ${longest.toFixed(1)} 秒 · 横屏 ${st.landscape} · ` +
     `图片 ${st.images || 0}（${st.img_pct || 0}%）· ` +
     `黑镜 ${st.black}（${st.black_pct}%）· 单素材最多 ${st.max_reuse} 次 · 非硬切 ${st.soft_trans}（${st.soft_pct}%）` +
     (st.error_rows ? ` · <span class="warn">${st.error_rows} 行待修</span>` : "");
@@ -1383,11 +1396,14 @@ function renderShots(j) {
   nav.innerHTML = items.map(s => {
     const bad = (prob[String(s.n)] || []).length > 0;
     const tail = s.black ? "黑镜 · 待补" : (s.media || "未配素材");
+    const ents = s.sents || [s.n];
+    const pTag = s.parts > 1 ? ` · ${s.part}/${s.parts}` : "";
+    const gTag = ents.length > 1 ? ` · ${ents[0]}–${ents[ents.length - 1]} 句` : "";
     return `<div class="sn-row${bad ? " bad" : ""}${s.black ? " black" : ""}${s.n === curShot ? " on" : ""}" data-shot="${s.n}">
       <span class="sn-n">${s.n}</span>
       <div class="sn-body">
         <div class="sn-text">${esc(s.text)}</div>
-        <div class="sn-meta">${s.dur.toFixed(2)}s · ${esc(tail)}</div>
+        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag} · ${esc(tail)}</div>
       </div>
       <i class="sn-dot"></i>
     </div>`;
@@ -1409,6 +1425,19 @@ function shotDetail(s, items, problems) {
   const stText = problems.length ? problems.join("；")
     : (s.black ? ("黑镜 · 待补：" + (s.note || "未写补什么")) : "正常");
   const srcIn = +(s.src_in || 0), need = s.dur;
+  const sents = s.sents || [s.n];
+  const firstSent = sents[0], lastSent = sents[sents.length - 1];
+  const contiguous = sents.every((v, i) => i === 0 || v === sents[i - 1] + 1);
+  const sentRange = sents.length > 1
+    ? (contiguous ? `${firstSent}–${lastSent}` : sents.join("、"))
+    : `${firstSent}`;
+  const sentsTotal = (shotData && shotData.sents_total) || lastSent;
+  const canJoin = lastSent < sentsTotal;
+  const cap = Math.max(1, Math.min(6, Math.floor(s.dur / 0.4 + 1e-6)));
+  const maxParts = Math.max(cap, s.parts || 1);
+  const partsBtns = Array.from({ length: maxParts }, (_, i) => i + 1).map(k =>
+    `<button data-plan-parts="${k}" class="${k === s.parts ? "on" : ""}"${k > cap ? " disabled" : ""}>${k}</button>`
+  ).join("");
 
   return `<div class="sd-head">
     <div style="min-width:0">
@@ -1431,6 +1460,12 @@ function shotDetail(s, items, problems) {
       <div class="sd-cap">${img ? (isImg ? "图片素材 · 点图放大" : "四帧预览 · 点图放大") : ""}</div>
     </div>
     <div class="sd-fields">
+      <div class="sd-field">
+        <label>画面划分 · 第 ${sentRange} 句${sents.length > 1 ? "（共用）" : ""}</label>
+        <div class="plan-parts">${partsBtns}</div>
+        <button class="sbtn plan-join${s.join_next ? " on" : ""}" data-plan-join="1"${canJoin ? "" : " disabled"}>${s.join_next ? "已与下一段共用 · 点击取消" : "与下一段共用"}</button>
+        <div class="shint">${cap < 2 ? "这段不到 0.8 秒，拆不开" : `每段最短 0.4 秒，最多 ${cap} 段`}</div>
+      </div>
       <div class="sd-field">
         <label>素材</label>
         <button class="mpick" id="pickBtn">
@@ -1475,6 +1510,24 @@ function shotDetail(s, items, problems) {
   </div>`;
 }
 
+async function planAction(action, n, parts) {
+  try {
+    const r = await fetch("/api/shots/plan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, n, parts })
+    }).then(x => x.json());
+    if (!r.ok) { alert(r.msg || "调整失败"); return; }
+    shotData = r;
+    const hit = (r.items || []).find(x => (x.sents || []).includes(r.focus));
+    curShot = hit ? hit.n : ((r.items[0] || {}).n || 0);
+    renderShots(r);
+    if (r.missing && r.kept) {
+      document.getElementById("shotStat").innerHTML +=
+        ` · <span class="warn">${r.missing} 个画面还没有素材，划分改过要重配</span>`;
+    }
+  } catch (e) { alert("调整失败：" + e.message); }
+}
+
 async function patchShot(n, patch) {
   const r = await fetch("/api/shots/update", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -1508,6 +1561,20 @@ document.getElementById("shotMain").addEventListener("click", async (ev) => {
     return;
   }
   if (ev.target.closest("#pickBtn")) { openPicker(); return; }
+  const pp = ev.target.closest("[data-plan-parts]");
+  if (pp) {
+    const s = (shotData.items || []).find(x => x.n === curShot);
+    const ents = (s && s.sents) || [curShot];
+    planAction("parts", ents[0], +pp.dataset.planParts);
+    return;
+  }
+  const pj = ev.target.closest("[data-plan-join]");
+  if (pj) {
+    const s = (shotData.items || []).find(x => x.n === curShot);
+    const ents = (s && s.sents) || [curShot];
+    planAction("join", ents[ents.length - 1]);
+    return;
+  }
   const pl = ev.target.closest("#playClip");
   if (pl) {
     const s = (shotData.items || []).find(x => x.n === curShot);
@@ -1721,28 +1788,33 @@ document.addEventListener("keydown", (ev) => {
 
 document.getElementById("buildShots").addEventListener("click", async () => {
   const btn = document.getElementById("buildShots");
-  const old = (shotData && shotData.items) || [];
-  if (old.some(s => s.media)) {
-    if (!confirm("重新生成时间轴会清空已配好的素材，继续？")) return;
-  }
   btn.disabled = true;
-  btn.textContent = "生成中…";
+  btn.textContent = "重建中…";
   try {
     const r = await fetch("/api/shots/build", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
     }).then(x => x.json());
     if (r.ok) {
       shotData = r;
-      curShot = 0;
+      curShot = (r.items[0] || {}).n || 0;
       renderShots(r);
+      if (r.missing && r.kept) {
+        document.getElementById("shotStat").innerHTML +=
+          ` · <span class="warn">${r.missing} 个画面还没有素材，划分改过要重配</span>`;
+      }
     } else {
-      document.getElementById("shotStat").textContent = r.msg || "生成失败";
+      document.getElementById("shotStat").textContent = r.msg || "重建失败";
     }
   } catch (e) {
     document.getElementById("shotStat").textContent = "失败：" + e.message;
   }
   btn.disabled = false;
-  btn.textContent = "生成时间轴";
+  btn.textContent = "按当前划分重建";
+});
+
+document.getElementById("resetPlan").addEventListener("click", () => {
+  if (!confirm("把所有句子还原成一句一画面？已配的素材会尽量保留。")) return;
+  planAction("reset", 0);
 });
 
 document.getElementById("clipMask").addEventListener("click", () => {

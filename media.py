@@ -195,50 +195,60 @@ def save_index(data):
 
 # ---------- 拆画面 ----------
 
-def split_shots(sents):
-    """按语音时长把句子拆成画面。
+MIN_SHOT = 0.4     # 一个画面至少这么长，拆刀数按它封顶
+MAX_PARTS = 6      # 一句最多拆这么多刀，再多也没法看
 
-    <0.75 秒并入前一句；合并后若超过 1.8 秒，再按 >1.8 的规则拆开。
-    0.75–1.8 秒一个画面；>1.8 秒按 1.8 秒上限切分成多个。
+
+def split_shots(sents):
+    """一句一画面；要不要共用、拆几刀由 sentences.json 的 join_next / parts 决定。
+
+    join_next：这一句和下一句共用一个画面。
+    parts    ：这一组画面切几刀（只看组首句）。
+    这里不做任何按时间的自动合并/拆分，只把时长均分。
     """
-    merged = []
+    groups = []
     for s in sents:
         if s.get("start") is None:
             continue
-        item = {"start": s["start"], "end": s["end"], "dur": s["dur"],
-                "text": s["text"], "sents": [s["n"]], "scene": s.get("scene") or ""}
-        if item["dur"] < 0.75 and merged:
-            prev = merged[-1]
-            prev["end"] = item["end"]
-            prev["dur"] = round(prev["end"] - prev["start"], 2)
-            prev["text"] += item["text"]
-            prev["sents"].append(s["n"])
-            if item["scene"]:
-                prev["scene"] = (prev["scene"] + " / " + item["scene"]).strip(" /")
+        join = bool(s.get("join_next"))
+        if groups and groups[-1]["join_next"]:
+            g = groups[-1]
+            g["end"] = s["end"]
+            g["dur"] = round(g["end"] - g["start"], 2)
+            g["text"] += s["text"]
+            g["sents"].append(s["n"])
+            g["join_next"] = join
+            if s.get("scene"):
+                g["scene"] = (g["scene"] + " / " + s["scene"]).strip(" /")
         else:
-            merged.append(item)
+            groups.append({
+                "start": s["start"], "end": s["end"], "dur": s["dur"],
+                "text": s["text"], "sents": [s["n"]],
+                "scene": s.get("scene") or "",
+                "join_next": join,
+                "parts": max(1, int(s.get("parts") or 1)),
+            })
 
     shots, n = [], 0
-    for m in merged:
-        # 以 1.2 秒为最小画面单位切分；切不出来就保持整段（略超 1.8 秒可接受）
-        parts = max(1, int(m["dur"] // 1.2))
-        if parts > 1 and m["dur"] / parts > 1.8:
-            parts += 1
-        step = m["dur"] / parts
+    for g in groups:
+        cap = max(1, int(g["dur"] // MIN_SHOT))
+        parts = max(1, min(g["parts"], cap, MAX_PARTS))
+        step = g["dur"] / parts
         for k in range(parts):
             n += 1
-            st = round(m["start"] + k * step, 2)
-            en = round(m["start"] + (k + 1) * step, 2)
+            st = round(g["start"] + k * step, 2)
+            en = g["end"] if k == parts - 1 else round(g["start"] + (k + 1) * step, 2)
             shots.append({
                 "n": n,
-                "sents": m["sents"],
-                "text": m["text"],
+                "sents": g["sents"],
+                "text": g["text"],
                 "part": k + 1,
                 "parts": parts,
                 "start": st,
                 "end": en,
                 "dur": round(en - st, 2),
-                "scene": m["scene"],
+                "scene": g["scene"],
+                "join_next": g["join_next"],
                 "media": "",
                 "src_in": 0,
                 "src_out": 0,
@@ -276,6 +286,8 @@ def check_shots(shots, media_map):
                 problems[r["n"]].append("素材复用 %d 次（上限 %d）" % (len(rows), REUSE_MAX))
         for i in range(len(rows) - 1):
             a, b = rows[i], rows[i + 1]
+            if a.get("sents") and a.get("sents") == b.get("sents"):
+                continue        # 同一句拆出来的几段，本来就共用一条素材
             gap = b["start"] - a["end"]
             if gap < REUSE_GAP:
                 problems[b["n"]].append("与上次复用间隔 %.1f 秒（需 ≥%d）" % (gap, REUSE_GAP))
