@@ -305,7 +305,9 @@ def find_voice(total):
     if not os.path.isdir(ad):
         return None, best_diff
     for fn in os.listdir(ad):
-        if not fn.endswith(".mp3") or fn.startswith("preview"):
+        low = fn.lower()
+        if low.startswith("preview") or not low.endswith(
+                (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma")):
             continue
         p = os.path.join(ad, fn)
         d = probe_dur(p)
@@ -424,6 +426,7 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--cover", default="", help="封面 PNG：作为片头静帧拼在最前")
     ap.add_argument("--cover-dur", type=float, default=1.5, help="封面停留秒数")
+    ap.add_argument("--voice", default="", help="指定口播音频，默认找和成片等长的那份")
     ap.add_argument("--project", default="", help="项目目录（默认脚本所在目录）")
     ap.add_argument("--scan", default="", help="所属素材库的 scan_result.json")
     a = ap.parse_args()
@@ -457,8 +460,11 @@ def main():
 
     voice = None
     if not a.no_voice:
-        bounds = frame_bounds(shots)
-        voice = find_voice(bounds[-1][1] / FPS)[0]
+        if a.voice and os.path.exists(a.voice):
+            voice = a.voice
+        else:
+            bounds = frame_bounds(shots)
+            voice = find_voice(bounds[-1][1] / FPS)[0]
         if voice:
             print("口播：%s" % os.path.basename(voice))
 

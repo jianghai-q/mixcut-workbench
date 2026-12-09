@@ -589,6 +589,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <div class="bar">
         <button class="gen" id="genBtn">生成口播</button>
         <button class="vpick" id="vBtn">云健<span class="caret">▾</span></button>
+        <button class="gen alt" id="uploadBtn">上传音频</button>
+        <input type="file" id="audioFile" accept="audio/*" hidden>
         <button class="gen alt" id="splitBtn">拆成短句</button>
         <button class="gen alt" id="timeBtn">算时码</button>
         <span class="msg" id="msg"></span>
@@ -880,11 +882,14 @@ const player = document.getElementById("player");
 const probe = document.getElementById("probe");
 const msg = document.getElementById("msg");
 const genBtn = document.getElementById("genBtn");
+const uploadBtn = document.getElementById("uploadBtn");
+const audioFile = document.getElementById("audioFile");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 let voices = [];
 let picked = localStorage.getItem("wb.voice") || "";
+let audioSource = "tts";
 let timer = null, probeVoice = "", probeLoading = "";
 
 /* ---------- 文案保存 ---------- */
@@ -1007,6 +1012,8 @@ function renderSplit(p) {
     if (p.share) stat += ` · ${p.share} 句共用画面`;
     if (p.split) stat += ` · ${p.split} 句拆多画面`;
     if (p.method === "fallback") stat += " · 按字数估算（未逐字对齐）";
+    if (p.method === "pause") stat += ` · 按停顿对齐 ${p.snapped} 处`;
+    if (p.method === "estimate") stat += " · 按字数估算（没找到停顿）";
   } else if (over) {
     stat += ` · ${over} 句超 ${p.limit || 18} 字`;
   }
@@ -1059,12 +1066,41 @@ document.getElementById("splitBtn").addEventListener("click", async () => {
   btn.disabled = false;
 });
 
+uploadBtn.addEventListener("click", () => audioFile.click());
+
+audioFile.addEventListener("change", async () => {
+  const f = audioFile.files[0];
+  if (!f) return;
+  uploadBtn.disabled = true;
+  msg.className = "msg";
+  msg.textContent = `上传中… ${(f.size / 1048576).toFixed(1)} MB`;
+  try {
+    const r = await fetch("/api/audio/upload?name=" + encodeURIComponent(f.name), {
+      method: "POST",
+      headers: { "Content-Type": f.type || "application/octet-stream" },
+      body: f
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.msg);
+    audioSource = "upload";
+    player.src = j.url;
+    player.style.display = "block";
+    document.getElementById("dur").innerHTML = `时长 <b>${j.dur.toFixed(1)}</b> 秒`;
+    msg.textContent = `已上传 ${f.name}，点「算时码」按停顿对齐`;
+  } catch (e) {
+    msg.className = "msg err";
+    msg.textContent = e.message;
+  }
+  uploadBtn.disabled = false;
+  audioFile.value = "";
+});
+
 document.getElementById("timeBtn").addEventListener("click", async () => {
   if (!ta.value.trim()) { msg.textContent = "先写文案"; msg.className = "msg err"; ta.focus(); return; }
   const btn = document.getElementById("timeBtn");
   btn.disabled = true;
-  msg.textContent = "合成音频、对时间轴…";
   msg.className = "msg";
+  msg.textContent = audioSource === "upload" ? "按停顿对时间轴…" : "合成音频、对时间轴…";
   try {
     const r = await fetch("/api/timing", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1076,7 +1112,14 @@ document.getElementById("timeBtn").addEventListener("click", async () => {
     player.src = j.url;
     player.style.display = "block";
     document.getElementById("dur").innerHTML = `时长 <b>${j.total.toFixed(1)}</b> 秒`;
-    msg.textContent = "";
+    if (j.method === "pause") {
+      msg.textContent = `按停顿对齐了 ${j.snapped} 处句子边界`;
+    } else if (j.method === "estimate") {
+      msg.className = "msg err";
+      msg.textContent = "音频里没找到明显停顿，按字数估算，建议逐句核对";
+    } else {
+      msg.textContent = "";
+    }
   } catch (e) {
     msg.textContent = e.message;
     msg.className = "msg err";
@@ -1118,6 +1161,7 @@ genBtn.addEventListener("click", async () => {
     });
     const j = await r.json();
     if (!j.ok) throw new Error(j.msg);
+    audioSource = "tts";
     player.src = j.url;
     player.style.display = "block";
     player.play();
@@ -2558,6 +2602,20 @@ document.getElementById("coverPick2").addEventListener("click", openCoverPicker)
   fetch("/api/cover/config", { cache: "no-store" })
     .then(r => r.json())
     .then(d => { coverExported = !!d.exported; })
+    .catch(() => {});
+
+  // 恢复口播来源：上传过音频就把它挂到播放器上
+  fetch("/api/audio/source", { cache: "no-store" })
+    .then(r => r.json())
+    .then(s => {
+      if (s.kind !== "upload") return;
+      audioSource = "upload";
+      player.src = s.url;
+      player.style.display = "block";
+      document.getElementById("dur").innerHTML =
+        `时长 <b>${(+s.dur || 0).toFixed(1)}</b> 秒`;
+      msg.textContent = `当前口播：上传的音频${s.name ? "（" + s.name + "）" : ""}`;
+    })
     .catch(() => {});
 
   loadContext();

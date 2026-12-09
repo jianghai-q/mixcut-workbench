@@ -417,7 +417,8 @@ MAX_AUDIO = 40      # 音频最多留这么多份，按时间留新的
 def cleanup_audio(keep=MAX_AUDIO):
     """旧音频连同元数据一起清掉，避免无限堆积"""
     try:
-        files = [os.path.join(AUDIO, f) for f in os.listdir(AUDIO) if f.endswith(".mp3")]
+        files = [os.path.join(AUDIO, f) for f in os.listdir(AUDIO)
+                 if f.endswith(".mp3") and not f.startswith("upload_")]
     except OSError:
         return
     if len(files) <= keep:
@@ -430,6 +431,106 @@ def cleanup_audio(keep=MAX_AUDIO):
                 os.remove(p + suffix)
             except OSError:
                 pass
+
+
+def read_voice():
+    """当前口播来源：上传的音频，或没有（用 TTS）"""
+    try:
+        with open(os.path.join(AUDIO, "_voice.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def audio_dur(path):
+    r = media._run([media.FFPROBE, "-v", "error", "-show_entries", "format=duration",
+                    "-of", "default=nw=1:nk=1", path], timeout=60)
+    try:
+        return round(float((r.stdout or "").strip().splitlines()[0]), 2)
+    except (ValueError, IndexError):
+        return 0.0
+
+
+def silence_spans(path):
+    """静音段 (开始, 结束)。环境噪声大或压了 BGM 时可能一个都测不到。"""
+    r = media._run([media.FFMPEG, "-hide_banner", "-i", path,
+                    "-af", "silencedetect=noise=-32dB:d=0.25",
+                    "-f", "null", "-"], timeout=900)
+    spans, cur = [], None
+    for ln in (r.stderr or "").splitlines():
+        m = re.search(r"silence_start:\s*(-?[\d.]+)", ln)
+        if m:
+            cur = float(m.group(1))
+            continue
+        m = re.search(r"silence_end:\s*([\d.]+)", ln)
+        if m and cur is not None:
+            spans.append((cur, float(m.group(1))))
+            cur = None
+    return spans
+
+
+def align_upload(path, items, total):
+    """上传的音频没有时间戳，用「语音段 + 停顿」估算每句的起点。
+
+    1. 先按语音时长（去掉停顿）分摊字数，得到每句的预测位置；
+    2. 再把预测位置吸附到最近的「开口点」（静音结束处）。
+    停顿就是句子边界最可靠的证据，吸附不上的保持预测值。
+    返回 (items, 吸附数, 停顿数)
+    """
+    spans = silence_spans(path)
+    segs, pos = [], 0.0
+    for a, b in spans:
+        if a - pos > 0.12:
+            segs.append((pos, a - pos))
+        pos = b
+    if total - pos > 0.12:
+        segs.append((pos, total - pos))
+    if not segs:
+        segs = [(0.0, total)]
+
+    weights = [max(1, len((it.get("text") or "").strip())) for it in items]
+    speech = sum(d for _, d in segs)
+    rate = speech / (sum(weights) or 1)
+
+    def to_real(x):
+        acc = 0.0
+        for st, d in segs:
+            if x <= acc + d:
+                return st + (x - acc)
+            acc += d
+        return segs[-1][0] + segs[-1][1]
+
+    preds, acc = [], 0
+    for w in weights[:-1]:
+        acc += w
+        preds.append(to_real(acc * rate))
+
+    cands = [b for _, b in spans]
+    avg = total / max(len(items), 1)
+    win = min(2.0, max(1.2, avg * 0.85))
+    used, bounds, snapped = set(), [0.0], 0
+    for p in preds:
+        best, best_d = None, 9e9
+        for i, c in enumerate(cands):
+            if i in used or c <= bounds[-1] + 0.2 or c > total - 0.2:
+                continue
+            d = abs(c - p)
+            if d < best_d and d <= win:
+                best, best_d = i, d
+        if best is None:
+            t = max(p, bounds[-1] + 0.2)
+        else:
+            used.add(best)
+            t = cands[best]
+            snapped += 1
+        bounds.append(t)
+    bounds.append(total)
+
+    for i, it in enumerate(items):
+        s = bounds[i]
+        e = min(max(bounds[i + 1], s + 0.05), total)
+        it["start"], it["end"], it["dur"] = round(s, 2), round(e, 2), round(e - s, 2)
+    return items, snapped, len(cands)
 
 
 def read_shots():
@@ -585,6 +686,14 @@ class H(BaseHTTPRequestHandler):
                 self._json({"error": "not found"}, 404)
         elif p == "/api/render/status":
             self._json(RENDER)
+        elif p == "/api/audio/source":
+            v = read_voice()
+            if v.get("kind") == "upload" and os.path.exists(os.path.join(AUDIO, v.get("file") or "")):
+                self._json({"ok": True, "kind": "upload", "file": v["file"],
+                            "dur": v.get("dur", 0), "name": v.get("name", ""),
+                            "url": "/audio/" + v["file"]})
+            else:
+                self._json({"ok": True, "kind": "tts"})
         elif p == "/api/render/options":
             out = RENDER.get("url") or ""
             if not out and os.path.exists(os.path.join(OUT, "preview.mp4")):
@@ -657,9 +766,72 @@ class H(BaseHTTPRequestHandler):
         else:
             self._json({"error": "not found"}, 404)
 
+    def _upload_audio(self, n):
+        """收上传的音频：原样落盘（不转码，避免容器时长被改写），记成当前口播来源"""
+        qs = parse_qs(urlparse(self.path).query)
+        name = (qs.get("name") or ["audio"])[0] or "audio"
+        ext = os.path.splitext(name)[1].lower()
+        if n <= 0:
+            self._json({"ok": False, "msg": "没有收到文件"}, 400)
+            return
+        if n > 600 * 1024 * 1024:
+            self._json({"ok": False, "msg": "文件太大（上限 600MB）"}, 413)
+            return
+        if ext not in (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg",
+                       ".opus", ".wma", ".aiff", ".aif", ""):
+            self._json({"ok": False, "msg": "不支持的音频格式：%s" % ext}, 400)
+            return
+
+        base = os.path.join(AUDIO, "upload_%d" % int(time.time()))
+        fp, i = base + (ext or ".bin"), 1
+        while os.path.exists(fp):          # 同一秒传两次也不覆盖
+            fp = "%s_%d%s" % (base, i, ext or ".bin")
+            i += 1
+        fname = os.path.basename(fp)
+        tmp = fp + ".part"
+        left = n
+        try:
+            with open(tmp, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            if left > 0:
+                raise IOError("只收到 %d/%d 字节" % (n - left, n))
+            os.replace(tmp, fp)
+        except Exception as e:
+            for p in (tmp, fp):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+            self._json({"ok": False, "msg": "写入失败：%r" % e}, 500)
+            return
+
+        dur = audio_dur(fp)
+        if dur <= 0:
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+            self._json({"ok": False, "msg": "读不出音频时长，换个格式试试"}, 400)
+            return
+
+        with open(os.path.join(AUDIO, "_voice.json"), "w", encoding="utf-8") as f:
+            json.dump({"kind": "upload", "file": fname, "dur": dur, "name": name,
+                       "at": datetime.now().isoformat(timespec="seconds")},
+                      f, ensure_ascii=False)
+        self._json({"ok": True, "url": "/audio/" + fname, "file": fname,
+                    "dur": dur, "name": name})
+
     def do_POST(self):
         p = self.path.split("?")[0]
         n = int(self.headers.get("Content-Length") or 0)
+        if p == "/api/audio/upload":
+            self._upload_audio(n)      # 二进制体，不能先按 JSON 读
+            return
         try:
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
         except Exception:
@@ -1100,6 +1272,15 @@ class H(BaseHTTPRequestHandler):
             if bgm:
                 cmd += ["--bgm", bgm]
 
+            # 算过时码就按记录的那份音频来，避免上传与 TTS 时长接近时选错
+            try:
+                with open(SENT, encoding="utf-8") as f:
+                    vf = (json.load(f) or {}).get("audio") or ""
+            except Exception:
+                vf = ""
+            if vf and os.path.exists(os.path.join(AUDIO, vf)):
+                cmd += ["--voice", os.path.join(AUDIO, vf)]
+
             # 封面片头：只有导出过 out/cover.png 才带，没导出就正常出片
             cover_png = os.path.join(OUT, "cover.png")
             if body.get("cover") and os.path.exists(cover_png):
@@ -1188,15 +1369,31 @@ class H(BaseHTTPRequestHandler):
                 self._json({"ok": False, "msg": "文案改过了，先重新拆句再算时码"}, 409)
                 return
 
-            try:
-                fname, bounds = ensure_audio(text, voice, "tts")
-            except Exception as e:
-                self._json({"ok": False, "msg": "合成失败：%r" % e}, 500)
-                return
+            up = read_voice()
+            up_path = (os.path.join(AUDIO, up.get("file") or "")
+                       if up.get("kind") == "upload" else "")
+            extra = {}
+            if up_path and os.path.exists(up_path):
+                # 上传的音频：按停顿对齐，出错只影响精度不影响流程
+                total = audio_dur(up_path) or float(up.get("dur") or 0)
+                if total <= 0:
+                    self._json({"ok": False, "msg": "读不出音频时长"}, 400)
+                    return
+                items, snapped, marks = align_upload(up_path, items, total)
+                method = "pause" if snapped else "estimate"
+                fname = up["file"]
+                extra = {"snapped": snapped, "marks": marks,
+                         "audio_name": up.get("name", "")}
+            else:
+                try:
+                    fname, bounds = ensure_audio(text, voice, "tts")
+                except Exception as e:
+                    self._json({"ok": False, "msg": "合成失败：%r" % e}, 500)
+                    return
+                items, method = assign_timing(items, bounds)
+                total = round(bounds[-1]["start"] + bounds[-1]["dur"], 2) if bounds else 0.0
 
-            items, method = assign_timing(items, bounds)
-
-            # TTS 的相邻句边界会有一点点冗余，压平保证时间轴不重叠
+            # 相邻句边界会有一点点冗余，压平保证时间轴不重叠
             prev = None
             for it in items:
                 if prev is not None and it["start"] < prev:
@@ -1211,15 +1408,15 @@ class H(BaseHTTPRequestHandler):
                 share += it["flag"] == "share"
                 split += it["flag"] == "split"
 
-            total = round(bounds[-1]["start"] + bounds[-1]["dur"], 2) if bounds else 0.0
-            data.update({"items": items, "voice": voice, "total": total, "method": method})
+            data.update({"items": items, "voice": voice, "total": total,
+                         "method": method, "audio": fname})
             with open(SENT, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=1)
 
             cleanup_audio()
             self._json({"ok": True, "items": items, "total": total, "method": method,
                         "voice": voice, "share": share, "split": split,
-                        "url": "/audio/" + fname})
+                        "url": "/audio/" + fname, **extra})
             return
 
         if p == "/api/tts":
@@ -1242,6 +1439,11 @@ class H(BaseHTTPRequestHandler):
 
             dur = round(bounds[-1]["start"] + bounds[-1]["dur"], 2) if bounds else 0
             fp = os.path.join(AUDIO, fname)
+            if kind != "preview":       # 生成整段口播后，口播来源回到 TTS
+                try:
+                    os.remove(os.path.join(AUDIO, "_voice.json"))
+                except OSError:
+                    pass
             cleanup_audio()
             self._json({"ok": True, "url": "/audio/" + fname,
                         "dur": dur, "size": os.path.getsize(fp)})
