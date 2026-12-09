@@ -53,7 +53,8 @@ def reload_paths():
     media.INDEX_FILE = DESC_FILE
     media.CACHE_FILE = store.lib_file(lib["id"], "media_cache.json")
     try:
-        ensure_plan()        # 老项目：把现有画面反推成划分决策
+        ensure_media_identity()   # 老数据：文件名索引迁到路径 id
+        ensure_plan()             # 老项目：把现有画面反推成划分决策
     except Exception:
         pass
 
@@ -90,7 +91,7 @@ def sample_source():
         with open(SHOTS, encoding="utf-8") as f:
             shots = json.load(f).get("items") or []
         with open(SCAN_FILE, encoding="utf-8") as f:
-            scan = {x["name"]: x for x in (json.load(f).get("items") or [])}
+            scan = {x.get("id") or x["name"]: x for x in (json.load(f).get("items") or [])}
     except Exception:
         return {"text": "字幕样式预览"}
 
@@ -162,6 +163,119 @@ def save_desc(items):
     os.replace(tmp, DESC_FILE)
 
 
+def load_scan_file():
+    try:
+        with open(SCAN_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_scan_file(d):
+    os.makedirs(os.path.dirname(SCAN_FILE), exist_ok=True)
+    tmp = SCAN_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(tmp, SCAN_FILE)
+
+
+def lib_roots(lib):
+    """库的素材目录列表；老库只有一个 root"""
+    rs = [r for r in (lib or {}).get("roots") or [] if r.get("path")]
+    if not rs and (lib or {}).get("root"):
+        rs = [{"path": lib["root"]}]
+    return rs
+
+
+def ensure_media_identity():
+    """把按文件名索引的老数据迁到「路径哈希 id」上，同一个文件名在不同目录算两条"""
+    d = load_scan_file()
+    items = d.get("items") or []
+    if not items:
+        return
+    changed = media.ensure_ids(items)
+
+    # 老素材没有来源目录，按库原来的单 root 补上
+    lib = store.cur_library() or {}
+    legacy = (lib_roots(lib)[0]["path"] if lib_roots(lib) else "") or lib.get("root") or ""
+    for it in items:
+        if not it.get("root"):
+            it["root"] = legacy
+            changed = True
+    if legacy and not lib.get("roots"):
+        store.update_library(lib["id"], {"roots": [{"path": legacy,
+                                                   "at": datetime.now().isoformat(timespec="seconds")}],
+                                        "root": legacy})
+    by_name = {}
+    for it in items:
+        by_name.setdefault(it.get("name") or "", []).append(it["id"])
+    id_set = {it["id"] for it in items}
+
+    idx = load_desc()
+    new_idx, moved = {}, 0
+    for k, v in idx.items():
+        if k in id_set:
+            new_idx[k] = v
+        elif len(by_name.get(k) or []) == 1:
+            new_idx[by_name[k][0]] = v
+            moved += 1
+        else:
+            new_idx[k] = v          # 认不出来的留着，页面按孤儿处理
+    if moved or changed:
+        save_desc(new_idx)
+
+    sh = read_shots()
+    hit = 0
+    for s in sh.get("items") or []:
+        m = s.get("media") or ""
+        if m and m not in id_set and len(by_name.get(m) or []) == 1:
+            s["media"] = by_name[m][0]
+            hit += 1
+    if hit:
+        write_shots(sh)
+
+    try:
+        import cover as _cover
+        c = _cover.load_conf()
+        img = c.get("image") or ""
+        if img and img not in id_set and len(by_name.get(img) or []) == 1:
+            c["image"] = by_name[img][0]
+            _cover.save_conf(c)
+    except Exception:
+        pass
+
+    if changed:
+        save_scan_file(d)
+
+
+def purge_media(ids):
+    """从库清单、描述索引、缩略图里彻底删掉这些素材"""
+    ids = set(ids)
+    if not ids:
+        return 0
+    d = load_scan_file()
+    items = d.get("items") or []
+    gone = [x for x in items if x.get("id") in ids]
+    d["items"] = [x for x in items if x.get("id") not in ids]
+    save_scan_file(d)
+
+    idx = load_desc()
+    for x in gone:
+        idx.pop(x["id"], None)
+        sheet = x.get("sheet") or ""
+        if sheet:
+            try:
+                os.remove(os.path.join(SHEETS, os.path.basename(sheet)))
+            except OSError:
+                pass
+    save_desc(idx)
+
+    SCAN["items"] = d["items"]
+    SCAN["total"] = len(d["items"])
+    SCAN["done"] = len(d["items"])
+    return len(gone)
+
+
 def _tags_of(d):
     t = (d or {}).get("tags") or {}
     return {k: [str(x) for x in (t.get(k) or []) if str(x).strip()]
@@ -169,18 +283,20 @@ def _tags_of(d):
 
 
 def desc_rows():
-    """素材 + 语义描述合并成页面要的一张表"""
+    """素材 + 语义描述合并成页面要的一张表（id 是主键，name 只用于显示）"""
     items = [x for x in scan_items() if x.get("verdict") != "drop"]
     idx = load_desc()
     rows, done = [], 0
     seen = set()
     for x in items:
+        fid = x.get("id") or media.file_id(x.get("path") or "")
         name = x.get("name") or ""
-        seen.add(name)
-        d = idx.get(name) or {}
+        seen.add(fid)
+        d = idx.get(fid) or {}
         what = (d.get("what") or "").strip()
         rows.append({
-            "name": name, "file": x.get("file") or name, "kind": x.get("kind"),
+            "id": fid, "name": name, "root": x.get("root", ""),
+            "file": x.get("file") or name, "kind": x.get("kind"),
             "w": x.get("w", 0), "h": x.get("h", 0), "dur": x.get("dur", 0),
             "sheet": x.get("sheet", ""), "verdict": x.get("verdict", ""),
             "note": x.get("note", ""),
@@ -227,7 +343,7 @@ def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all
     sel = parse_tag_filter(tags)
     q = (q or "").strip().lower()
     for r in rows:
-        r["use"] = use.get(r["name"], 0)
+        r["use"] = use.get(r["id"], 0)
 
     def hit(r):
         if q:
@@ -634,18 +750,11 @@ def rebuild_shots(sents, old_items):
 
 
 def media_map():
-    """素材文件名 -> 元数据（含绝对路径），用于校验和取片段"""
+    """素材 id -> 元数据（含绝对路径），用于校验和取片段"""
     out = {}
-    items = SCAN.get("items") or []
-    if not items and os.path.exists(SCAN_FILE):
-        try:
-            with open(SCAN_FILE, encoding="utf-8") as f:
-                items = (json.load(f).get("items") or [])
-        except Exception:
-            items = []
-    for it in items:
-        if it.get("name"):
-            out[it["name"]] = it
+    for it in scan_items():
+        if it.get("id"):
+            out[it["id"]] = it
     return out
 
 
@@ -803,7 +912,8 @@ class H(BaseHTTPRequestHandler):
                         "templates": list(cover.TEMPLATES),
                         "fonts": list(cover.FONTS),
                         "exported": os.path.exists(os.path.join(OUT, "cover.png")),
-                        "images": [{"name": x["name"], "sheet": x.get("sheet", ""),
+                        "images": [{"id": x.get("id", ""), "name": x["name"],
+                                    "root": x.get("root", ""), "sheet": x.get("sheet", ""),
                                     "kind": x["kind"], "w": x["w"], "h": x["h"],
                                     "dur": x.get("dur", 0)}
                                    for x in items
@@ -822,6 +932,15 @@ class H(BaseHTTPRequestHandler):
                                     if proj else None),
                         "libraries": store.list_libraries(),
                         "projects": store.list_projects(lib["id"])})
+        elif p == "/api/library/roots":
+            lib = store.cur_library() or {}
+            counts = {}
+            for x in scan_items():
+                counts[x.get("root", "")] = counts.get(x.get("root", ""), 0) + 1
+            self._json({"ok": True,
+                        "roots": [{"path": r["path"], "count": counts.get(r["path"], 0),
+                                   "at": r.get("at", "")} for r in lib_roots(lib)],
+                        "total": len(scan_items())})
         elif p == "/api/libraries":
             self._json({"ok": True, "items": store.list_libraries(),
                         "current": store.get_state()})
@@ -996,17 +1115,32 @@ class H(BaseHTTPRequestHandler):
                 log = os.path.join(BASE, "_scan.log")
                 try:
                     items = media.scan(root, aspect, sheet_dir, SCAN, workers=4)
+                    # 合并：同一个目录重扫就替换它自己，其它目录的素材保留
+                    d = load_scan_file()
+                    norm = os.path.normcase
+                    old = d.get("items") or []
+                    keep = [x for x in old
+                            if norm(os.path.abspath(x.get("root") or ""))
+                            != norm(os.path.abspath(root))]
+                    merged = keep + items
+                    d.update({"items": merged, "dir": root, "aspect": aspect,
+                              "at": datetime.now().isoformat(timespec="seconds")})
+                    save_scan_file(d)
                     with open(log, "w", encoding="utf-8") as f:
-                        f.write("returned %d items (total=%s done=%s)\n"
-                                % (len(items), SCAN.get("total"), SCAN.get("done")))
-                    with open(scan_file, "w", encoding="utf-8") as f:
-                        json.dump({"items": items, "dir": root, "aspect": aspect,
-                                   "at": datetime.now().isoformat(timespec="seconds")},
-                                  f, ensure_ascii=False)
+                        f.write("root %s -> %d, total %d\n" % (root, len(items), len(merged)))
                     if lid:
-                        store.update_library(lid, {"root": root, "aspect": aspect})
+                        lib = store.get_library(lid) or {}
+                        roots = [r for r in lib_roots(lib)
+                                 if norm(os.path.abspath(r.get("path") or ""))
+                                 != norm(os.path.abspath(root))]
+                        roots.append({"path": root,
+                                      "at": datetime.now().isoformat(timespec="seconds")})
+                        store.update_library(lid, {"roots": roots, "root": roots[0]["path"],
+                                                   "aspect": aspect})
                     if SCAN.get("job") == job_id:
-                        SCAN["items"] = items
+                        SCAN["items"] = merged
+                        SCAN["total"] = len(merged)
+                        SCAN["done"] = len(merged)
                 except BaseException as e:
                     with open(log, "w", encoding="utf-8") as f:
                         f.write("EXC %s: %r\n" % (type(e).__name__, e))
@@ -1312,23 +1446,54 @@ class H(BaseHTTPRequestHandler):
             self._json({"ok": True, "current": st})
             return
 
+        if p == "/api/media/delete":
+            fid = (body.get("id") or "").strip()
+            if not fid:
+                self._json({"ok": False, "msg": "缺素材 id"}, 400)
+                return
+            n = purge_media([fid])
+            self._json({"ok": True, "deleted": n, "total": len(scan_items())})
+            return
+
+        if p == "/api/library/roots/remove":
+            root = (body.get("path") or "").strip()
+            if not root:
+                self._json({"ok": False, "msg": "缺目录路径"}, 400)
+                return
+            norm = lambda p: os.path.normcase(os.path.abspath(p or ""))
+            ids = [x["id"] for x in scan_items() if norm(x.get("root")) == norm(root)]
+            n = purge_media(ids)
+            lib = store.cur_library() or {}
+            roots = [r for r in lib_roots(lib) if norm(r.get("path")) != norm(root)]
+            store.update_library(lib["id"], {"roots": roots,
+                                             "root": roots[0]["path"] if roots else ""})
+            self._json({"ok": True, "deleted": n, "roots": roots})
+            return
+
         if p == "/api/media/desc":
             rows = body.get("items")
             if rows is None:
-                rows = [body] if body.get("name") else []
-            meta = {x.get("name"): x for x in scan_items()}
+                rows = [body] if (body.get("id") or body.get("name")) else []
+            by_id = {x["id"]: x for x in scan_items() if x.get("id")}
+            by_name = {}
+            for x in scan_items():
+                by_name.setdefault(x.get("name") or "", []).append(x)
             idx = load_desc()
             lib = store.cur_library() or {}
             vocab = lib.get("vocab") or {}
             saved = 0
             for r in rows:
-                name = (r.get("name") or "").strip()
-                m = meta.get(name)
+                fid = (r.get("id") or "").strip()
+                m = by_id.get(fid)
+                if not m:      # 兼容老调用：按文件名，且必须唯一
+                    cand = by_name.get((r.get("name") or "").strip()) or []
+                    m = cand[0] if len(cand) == 1 else None
                 if not m or m.get("verdict") == "drop":
                     continue
+                fid = m["id"]
                 what = (r.get("what") or "").strip()
                 if not what:
-                    idx.pop(name, None)          # 清空描述 = 重新排进待办
+                    idx.pop(fid, None)          # 清空描述 = 重新排进待办
                     saved += 1
                     continue
                 fit = r.get("fit") or []
@@ -1343,7 +1508,7 @@ class H(BaseHTTPRequestHandler):
                     allowed = set(vocab.get(dim) or [])
                     tags[dim] = [v for v in vals if v in allowed]
                     pending += [v for v in vals if v not in allowed]
-                idx[name] = {
+                idx[fid] = {
                     "what": what,
                     "fit": [str(s).strip() for s in fit if str(s).strip()][:8],
                     "note": (r.get("dnote") or "").strip(),

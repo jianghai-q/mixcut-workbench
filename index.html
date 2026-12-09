@@ -189,8 +189,25 @@ audio{flex:1;min-width:220px;height:34px}
 }
 .mcard{
   flex:0 0 236px;background:var(--panel);border:1px solid var(--line);
-  border-radius:10px;overflow:hidden;display:flex;flex-direction:column;
+  border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;
 }
+.mdel{
+  position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:6px;
+  border:1px solid var(--line);background:rgba(255,255,255,.92);color:var(--faint);
+  font-size:13px;line-height:1;cursor:pointer;opacity:0;transition:opacity .12s;
+}
+.mcard:hover .mdel{opacity:1}
+.mdel:hover{color:var(--red);border-color:#fecaca}
+/* 素材库目录列表 */
+.dirs{display:flex;flex-wrap:wrap;gap:6px}
+.dirc{
+  display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);
+  background:#fff;border-radius:8px;padding:4px 9px;font-size:11.5px;color:var(--muted);
+}
+.dirc b{color:var(--text);font-weight:600;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dirc button{border:none;background:none;color:var(--faint);cursor:pointer;font-size:11px;padding:0}
+.dirc button:hover{color:var(--accent)}
+.dirc button[data-rmdir]:hover{color:var(--red)}
 .mcard.drop{opacity:.5}
 .mcard img{width:100%;height:150px;object-fit:contain;display:block;background:#f8fafc;flex:0 0 auto}
 .mcard .body{padding:8px 10px 9px}
@@ -630,8 +647,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
           <button data-a="portrait" class="on">竖屏 9:16</button>
           <button data-a="landscape">横屏 16:9</button>
         </div>
-        <button class="gen" id="scanBtn">扫描</button>
+        <button class="gen" id="scanBtn">扫描 / 添加</button>
       </div>
+      <div class="dirs" id="dirList"></div>
       <div class="scan-stat" id="scanStat">填目录后点扫描。读分辨率、时长、编码，每条抽 10/35/60/85% 四帧拼一张图。</div>
       <div class="mgrid" id="mediaGrid"></div>
     </section>
@@ -1228,7 +1246,7 @@ document.querySelectorAll("[data-tab]").forEach(btn => {
     document.getElementById("tabRender").style.display = k === "render" ? "flex" : "none";
     document.getElementById("tabCover").style.display = k === "cover" ? "flex" : "none";
     // 隐藏状态下元素尺寸为 0，切回来必须重排一次
-    if (k === "media" && lastScan) renderMedia(lastScan);
+    if (k === "media") { loadRoots(); if (lastScan) renderMedia(lastScan); }
     if (k === "desc") loadDesc();
     if (k === "shots") loadShots();
     if (k === "render") loadRender();
@@ -1280,6 +1298,7 @@ function renderMedia(j) {
     const note = it.note ? `<div class="mnote${it.verdict === "drop" ? " bad" : ""}">${esc(it.note)}</div>` : "";
     return `<div class="mcard ${it.verdict}">
       ${it.sheet ? `<img src="/sheets/${it.sheet}" loading="lazy" alt="">` : ""}
+      <button class="mdel" data-del="${esc(it.id)}" title="从素材库删除（不动磁盘文件）">×</button>
       <div class="body">
         <div class="mrow"><span class="mname" title="${esc(it.file)}">${esc(it.name)}</span>${tag}</div>
         <div class="mline">${line}</div>
@@ -1298,12 +1317,29 @@ async function pollScan() {
     document.getElementById("scanStat").textContent = "出错：" + j.error;
   } else {
     renderMedia(j);
+    loadRoots();
   }
 }
 
-document.getElementById("scanBtn").addEventListener("click", async () => {
-  const dir = document.getElementById("srcDir").value.trim();
-  if (!dir) { document.getElementById("srcDir").focus(); return; }
+const shortRoot = (p) => (p || "").split(/[\\/]/).filter(Boolean).pop() || p || "";
+
+async function loadRoots() {
+  try {
+    const d = await fetch("/api/library/roots", { cache: "no-store" }).then(r => r.json());
+    const el = document.getElementById("dirList");
+    if (!el) return;
+    el.innerHTML = (d.roots || []).map(r => `
+      <span class="dirc" title="${esc(r.path)}">
+        <b>${esc(shortRoot(r.path))}</b>
+        <span>${r.count} 条</span>
+        <button data-rescan="${esc(r.path)}" title="重新扫描这个目录">重扫</button>
+        <button data-rmdir="${esc(r.path)}" title="移出这个素材库">移除</button>
+      </span>`).join("")
+      || `<span class="dirc">还没有素材目录，填路径后点「扫描 / 添加」</span>`;
+  } catch (e) { /* 忽略 */ }
+}
+
+async function startScan(dir) {
   const btn = document.getElementById("scanBtn");
   btn.disabled = true;
   document.getElementById("scanStat").textContent = "启动扫描…";
@@ -1321,13 +1357,51 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
     document.getElementById("scanStat").textContent = "失败：" + e.message;
   }
   btn.disabled = false;
+}
+
+document.getElementById("scanBtn").addEventListener("click", () => {
+  const dir = document.getElementById("srcDir").value.trim();
+  if (!dir) { document.getElementById("srcDir").focus(); return; }
+  startScan(dir);
+});
+
+document.getElementById("dirList").addEventListener("click", async (ev) => {
+  const rs = ev.target.closest("[data-rescan]");
+  if (rs) {
+    document.getElementById("srcDir").value = rs.dataset.rescan;
+    startScan(rs.dataset.rescan);
+    return;
+  }
+  const rm = ev.target.closest("[data-rmdir]");
+  if (!rm) return;
+  if (!confirm(`把「${shortRoot(rm.dataset.rmdir)}」移出素材库？\n它下面的素材会从库里删除，磁盘文件不动。`)) return;
+  await fetch("/api/library/roots/remove", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: rm.dataset.rmdir })
+  });
+  await loadRoots();
+  const j = await fetch("/api/scan/status", { cache: "no-store" }).then(r => r.json());
+  renderMedia(j);
+});
+
+document.getElementById("mediaGrid").addEventListener("click", async (ev) => {
+  const del = ev.target.closest("[data-del]");
+  if (!del) return;
+  if (!confirm("从素材库删除这条素材？磁盘上的文件不会被删。")) return;
+  await fetch("/api/media/delete", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: del.dataset.del })
+  });
+  const j = await fetch("/api/scan/status", { cache: "no-store" }).then(r => r.json());
+  renderMedia(j);
+  loadRoots();
 });
 
 /* ---------- 分镜表 ---------- */
 let shotData = null, curShot = 0;
 
 const scanItems = () => (lastScan && lastScan.items) || [];
-const shotMediaInfo = (name) => scanItems().find(x => x.name === name) || null;
+const shotMediaInfo = (id) => scanItems().find(x => x.id === id) || null;
 
 async function loadShots() {
   const [j, d] = await Promise.all([
@@ -1469,7 +1543,7 @@ function shotDetail(s, items, problems) {
       <div class="sd-field">
         <label>素材</label>
         <button class="mpick" id="pickBtn">
-          <span class="mname">${esc(s.black ? "黑镜 · 未配素材" : (s.media || "未配素材"))}</span>
+          <span class="mname">${esc(s.black ? "黑镜 · 未配素材" : (m ? m.name : (s.media ? "素材已移除" : "未配素材")))}</span>
           <span class="mtag">更换 ›</span>
         </button>
         ${m ? `<label style="margin-top:5px">${m.w}×${m.h} ${m.h > m.w ? "竖屏" : "横屏"} · ${isImg ? "图片素材" : `素材共 ${m.dur.toFixed(1)} 秒`}</label>` : ""}
@@ -1623,7 +1697,7 @@ async function pkQuery(q, limit) {
 
 function pkCard(x, on) {
   const used = x.use ? `<i class="pk-use">用过 ${x.use}</i>` : "";
-  return `<div class="pk-card${on ? " on" : ""}" data-m="${esc(x.name)}" data-kind="${x.kind}" data-dur="${x.dur || 0}">
+  return `<div class="pk-card${on ? " on" : ""}" data-m="${esc(x.id)}" data-kind="${x.kind}" data-dur="${x.dur || 0}">
     ${x.sheet ? `<img src="/sheets/${esc(x.sheet)}" alt="" loading="lazy">` : ""}
     <div class="n" title="${esc(x.file || x.name)}">${esc(x.name)}</div>
     <div class="d">${x.kind === "image" ? "图片" : `${(x.dur || 0).toFixed(1)}s`} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"} ${used}</div>
@@ -1657,7 +1731,7 @@ async function renderPicker() {
     pkFacet = all.facet || {};
     const items = (all.items || []).filter(x => pkKind === "all" || x.kind === pkKind);
     document.getElementById("pkGrid").innerHTML = items.map(x =>
-      pkCard(x, s && x.name === s.media)).join("") ||
+      pkCard(x, s && x.id === s.media)).join("") ||
       `<div style="color:var(--faint);font-size:12px;padding:6px">没有匹配的素材</div>`;
     document.getElementById("pkTotal").textContent = `(${items.length})`;
     renderPkTags();
@@ -1695,7 +1769,7 @@ async function renderPickRec() {
   if (!items.length) { wrap.style.display = "none"; return; }
   wrap.style.display = "block";
   document.getElementById("pkRec").innerHTML = items.slice(0, 8).map(x =>
-    pkCard(x, s && x.name === s.media)).join("");
+    pkCard(x, s && x.id === s.media)).join("");
   wrap.querySelector(".pk-sec").textContent = `推荐 · ${kws.slice(0, 4).join(" / ")}`;
 }
 
@@ -2156,7 +2230,7 @@ function descCard(x) {
     (vals || []).map(v =>
       `<button class="dtagx" data-dim="${dim}" data-tag="${esc(v)}" title="点击移除">${esc(v)}</button>`)
   ).join("");
-  return `<div class="dcard" data-name="${esc(x.name)}" data-tags="${esc(JSON.stringify(x.tags || {}))}">
+  return `<div class="dcard" data-id="${esc(x.id)}" data-tags="${esc(JSON.stringify(x.tags || {}))}">
     <div class="dthumb">${x.sheet ? `<img src="/sheets/${esc(x.sheet)}" alt="" loading="lazy">` : ""}</div>
     <div class="dbody">
       <div class="dhead"><span class="dname" title="${esc(x.file || x.name)}">${esc(x.name)}</span>${st}</div>
@@ -2235,7 +2309,8 @@ async function loadDesc(reset = true) {
 
 async function saveDescCard(card) {
   const body = {
-    name: card.dataset.name,
+    id: card.dataset.id,
+    name: card.querySelector(".dname").textContent,
     what: card.querySelector(".dwhat").value,
     fit: card.querySelector(".dfit").value,
     dnote: card.querySelector(".dnote").value,
@@ -2251,7 +2326,7 @@ async function saveDescCard(card) {
     const tag = card.querySelector(".dtag");
     tag.className = "dtag " + (done ? "done" : "todo");
     tag.textContent = done ? "已描述" : "待描述";
-    const it = descItems.find(x => x.name === body.name);
+    const it = descItems.find(x => x.id === body.id);
     if (it) {
       it.what = body.what;
       it.fit = body.fit.split(/[，,]/).map(s => s.trim()).filter(Boolean);
@@ -2284,7 +2359,7 @@ document.getElementById("descGrid").addEventListener("click", async (ev) => {
     return;
   }
   const ed = ev.target.closest("[data-tagedit]");
-  if (ed) openTagEditor(ed.closest(".dcard").dataset.name);
+  if (ed) openTagEditor(ed.closest(".dcard").dataset.id);
 });
 
 document.getElementById("tagBar").addEventListener("click", (ev) => {
@@ -2326,11 +2401,11 @@ document.getElementById("descCopy").addEventListener("click", async () => {
 let tagEditing = "", tagDraft = {};
 
 async function openTagEditor(name) {
-  const it = descItems.find(x => x.name === name);
+  const it = descItems.find(x => x.id === name);
   if (!it) return;
   tagEditing = name;
   tagDraft = JSON.parse(JSON.stringify(it.tags || {}));
-  document.getElementById("tagName").textContent = name;
+  document.getElementById("tagName").textContent = it.name;
   const v = await fetch(`/api/libraries/${curLibId}/vocab`, { cache: "no-store" }).then(r => r.json());
   const labels = v.labels || {};
   const order = v.order || [];
@@ -2357,11 +2432,11 @@ document.getElementById("tagBody").addEventListener("click", (ev) => {
 });
 
 document.getElementById("tagSave").addEventListener("click", async () => {
-  const it = descItems.find(x => x.name === tagEditing);
+  const it = descItems.find(x => x.id === tagEditing);
   if (!it) return;
   const r = await fetch("/api/media/desc", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: tagEditing, what: it.what, fit: it.fit, dnote: it.dnote, tags: tagDraft })
+    body: JSON.stringify({ id: tagEditing, what: it.what, fit: it.fit, dnote: it.dnote, tags: tagDraft })
   }).then(x => x.json());
   if (r.ok) {
     it.tags = tagDraft;
@@ -2471,7 +2546,9 @@ async function loadCover() {
 
 function paintCover(c) {
   const g = id => document.getElementById(id);
-  g("coverPick2").textContent = c.image ? (c.image.length > 22 ? c.image.slice(0, 20) + "…" : c.image) : "选择 ›";
+  const ci = (coverImages || []).find(x => x.id === c.image);
+  const cLabel = ci ? ci.name : (c.image || "");
+  g("coverPick2").textContent = cLabel ? (cLabel.length > 22 ? cLabel.slice(0, 20) + "…" : cLabel) : "选择 ›";
   g("cFx").value = Math.round((c.focus.x || 0.5) * 100);
   g("cFxV").textContent = g("cFx").value;
   g("cFy").value = Math.round((c.focus.y || 0.5) * 100);
@@ -2564,7 +2641,7 @@ async function refreshCover() {
     const u = URL.createObjectURL(blob);
     img.dataset.u = u;
     img.src = u;
-    document.getElementById("coverStat").textContent = `9:16 · 1080×1920 · ${conf.image}`;
+    document.getElementById("coverStat").textContent = `9:16 · 1080×1920 · ${(coverImages.find(x => x.id === conf.image) || {}).name || "已生成"}`;
   } catch (e) { /* 忽略 */ }
 }
 
@@ -2616,7 +2693,7 @@ function renderCoverPicker() {
     .filter(x => (cpKind === "all" || x.kind === cpKind) && (!kw || x.name.toLowerCase().includes(kw)))
     .sort((a, b) => (b.h > b.w) - (a.h > a.w));   // 竖构图排前面
   document.getElementById("cpGrid").innerHTML = items.map(x => `
-    <div class="pk-card${coverConf && x.name === coverConf.image ? " on" : ""}" data-m="${esc(x.name)}">
+    <div class="pk-card${coverConf && x.id === coverConf.image ? " on" : ""}" data-m="${esc(x.id)}">
       ${x.sheet ? `<img src="/sheets/${x.sheet}" alt="">` : ""}
       <div class="n" title="${esc(x.name)}">${esc(x.name)}</div>
       <div class="d">${x.kind === "image" ? "图片" : x.dur.toFixed(1) + "s"} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"}</div>

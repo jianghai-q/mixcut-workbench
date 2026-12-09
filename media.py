@@ -147,6 +147,21 @@ def _key(path):
     return hashlib.md5(raw.encode("utf-8")).hexdigest()[:12]
 
 
+def file_id(path):
+    """素材身份 = 绝对路径的短哈希。同一文件在不同目录就是两条素材。"""
+    return hashlib.md5(os.path.abspath(path).lower().encode("utf-8")).hexdigest()[:12]
+
+
+def ensure_ids(items):
+    """老数据补 id，返回是否改过"""
+    changed = False
+    for it in items:
+        if not it.get("id"):
+            it["id"] = file_id(it.get("path") or it.get("name") or "")
+            changed = True
+    return changed
+
+
 CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media_cache.json")
 
 
@@ -468,26 +483,28 @@ def scan(root, aspect, sheet_dir, progress, workers=4):
     def one(idx_item):
         idx, (path, kind) = idx_item
         name = os.path.relpath(path, root)
+        fid = file_id(path)
         try:
             key = _key(path)
         except OSError as e:
             progress["done"] += 1
-            return idx, {"file": name, "name": os.path.basename(path), "kind": kind,
-                         "path": path, "verdict": "drop", "note": "读不到文件：%s" % e,
-                         "sheet": ""}
+            return idx, {"id": fid, "root": root, "file": name, "name": os.path.basename(path),
+                         "kind": kind, "path": path, "verdict": "drop",
+                         "note": "读不到文件：%s" % e, "sheet": ""}
 
         cached = cache.get(key)
         if cached and cached.get("sv") == SHEET_VER and cached.get("sheet") and \
                 os.path.exists(os.path.join(sheet_dir, cached["sheet"])):
             entry = dict(cached)
-            entry.update({"file": name, "name": os.path.basename(path),
-                          "path": path, "cached": True})
+            entry.update({"id": fid, "root": root, "file": name,
+                          "name": os.path.basename(path), "path": path, "cached": True})
             fresh[key] = cached
             progress["done"] += 1
             progress["hits"] = progress.get("hits", 0) + 1
             return idx, entry
 
-        entry = {"file": name, "name": os.path.basename(path), "kind": kind, "path": path}
+        entry = {"id": fid, "root": root, "file": name,
+                 "name": os.path.basename(path), "kind": kind, "path": path}
         try:
             meta = probe(path, kind == "video")
             entry.update(meta)

@@ -75,7 +75,7 @@ def load():
         shots = json.load(f)["items"]
     with open(SCAN, encoding="utf-8") as f:
         scan = json.load(f)["items"]
-    mm = {x["name"]: x for x in scan}
+    mm = {x.get("id") or x["name"]: x for x in scan}
     return shots, mm
 
 

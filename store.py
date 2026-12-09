@@ -133,7 +133,7 @@ def update_library(lid, patch):
     conf = get_library(lid)
     if not conf:
         return None
-    for k in ("name", "root", "aspect", "vocab", "aliases"):
+    for k in ("name", "root", "roots", "aspect", "vocab", "aliases"):
         if k in patch:
             conf[k] = patch[k]
     conf["id"] = lid

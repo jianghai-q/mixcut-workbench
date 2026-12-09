@@ -19,6 +19,7 @@ import os
 import sys
 from datetime import datetime
 
+import media
 import store
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -125,9 +126,9 @@ TOOLS = [
     {
         "name": "write_media_desc",
         "description": (
-            "写入素材语义描述。传 items 数组，每项 {name, what, fit, note, tags}：\n"
-            "补标签时可以只传 {name, tags}，what / fit / note 会自动沿用旧值，不会被清空。\n"
-            "- name：素材文件名，必须和 read_media 返回的一致\n"
+            "写入素材语义描述。传 items 数组，每项 {id, what, fit, note, tags}：\n"
+            "补标签时可以只传 {id, tags}，what / fit / note 会自动沿用旧值，不会被清空。\n"
+            "- id：素材唯一 id，必须和 read_media 返回的一致；只有 name 时也可用文件名（必须唯一）\n"
             "- what：这段素材拍的是什么。写具体的人、物、地、动作，例如"
             "「商场中庭的活动展台，几张长桌摆着手工作品，家长带孩子驻足」。"
             "禁止写「展示实力」「氛围感」这类没有信息量的词\n"
@@ -136,7 +137,7 @@ TOOLS = [
             "- note：可选。画质或可用性问题，例如「左侧有遮挡」「右下角有相机水印」「画面偏暗」\n"
             "- tags：可选。五维标签对象，值必须从 read_media 返回的词表里选："
             "scene 场景、subject 主体、action 动作、shot 景别、quality 质量。\n"
-            "写完会落到当前库的 media_index.json，按文件名缓存，下次不用重写。"
+            "写完会落到当前库的 media_index.json，按素材 id 缓存，下次不用重写。"
         ),
         "inputSchema": {
             "type": "object",
@@ -146,7 +147,8 @@ TOOLS = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            "name": {"type": "string", "description": "素材文件名"},
+                            "id": {"type": "string", "description": "素材 id（read_media 返回，优先用这个）"},
+                            "name": {"type": "string", "description": "素材文件名，仅在没有 id 时用；必须唯一"},
                             "what": {"type": "string",
                                      "description": "拍的是什么。新建描述必填；补标签时可省略，沿用旧值"},
                             "fit": {
@@ -167,9 +169,8 @@ TOOLS = [
                                 },
                             },
                         },
-                        "required": ["name"],
                     },
-                }
+                },
             },
             "required": ["items"],
         },
@@ -217,7 +218,8 @@ TOOLS = [
                         "type": "object",
                         "properties": {
                             "n": {"type": "integer", "description": "画面序号"},
-                            "media": {"type": "string", "description": "素材文件名"},
+                            "media": {"type": "string",
+                                      "description": "素材 id（read_media / read_shots 里的 [id=…]）；传文件名也可以，但必须唯一"},
                             "trans": {"type": "string", "description": "可选：硬切/叠化/推/擦"},
                         },
                         "required": ["n"],
@@ -270,8 +272,10 @@ def load_desc():
 
 def media_list(kind="all"):
     d = load_json(SCAN, {})
+    items = d.get("items") or []
+    media.ensure_ids(items)
     out = []
-    for x in (d.get("items") or []):
+    for x in items:
         if x.get("verdict") == "drop":
             continue
         k = x.get("kind")
@@ -298,16 +302,16 @@ def read_media(only_missing=False, only_untagged=False, limit=0, kind="all"):
 
     rows = []
     for v in vids:
-        d = desc.get(v["name"])
+        d = desc.get(v["id"])
         if only_missing and d:
             continue
         if only_untagged and (not d or _has_tags(d)):
             continue
         rows.append((v, d))
 
-    total_missing = sum(1 for v in vids if not desc.get(v["name"]))
+    total_missing = sum(1 for v in vids if not desc.get(v["id"]))
     total_untagged = sum(1 for v in vids
-                         if (desc.get(v["name"]) or {}) and not _has_tags(desc.get(v["name"])))
+                         if (desc.get(v["id"]) or {}) and not _has_tags(desc.get(v["id"])))
     if limit and limit > 0:
         rows = rows[:limit]
 
@@ -339,7 +343,7 @@ def read_media(only_missing=False, only_untagged=False, limit=0, kind="all"):
                 v["w"], v["h"], "竖屏" if v["h"] > v["w"] else "横屏", v.get("dur", 0), v.get("codec", ""))
         else:
             spec = "%d×%d %s · 图片" % (v["w"], v["h"], "竖构图" if v["h"] > v["w"] else "横构图")
-        out.append("%s" % v["name"])
+        out.append("%s  [id=%s]" % (v["name"], v["id"]))
         out.append("    [%s] %s" % (tag, spec))
         out.append("    缩略图：%s" % (p if p and os.path.exists(p) else "（缺，需重扫）"))
         if d:
@@ -357,18 +361,27 @@ def read_media(only_missing=False, only_untagged=False, limit=0, kind="all"):
 
 
 def write_media_desc(items):
-    vids = {v["name"]: v for v in media_list("all")}
+    vids = media_list("all")
+    by_id = {v["id"]: v for v in vids}
+    by_name = {}
+    for v in vids:
+        by_name.setdefault(v["name"], []).append(v)
     data = load_desc()
     bucket = data["items"]
     vocab = (store.cur_library() or {}).get("vocab") or {}
     done, miss, pend_all = [], [], []
     for row in items:
-        name = (row.get("name") or "").strip()
-        if name not in vids:
-            miss.append(name)
+        key = (row.get("id") or "").strip()
+        meta = by_id.get(key)
+        if meta is None:      # 兼容只给 name 的调用：必须唯一
+            cand = by_name.get((row.get("name") or "").strip()) or []
+            meta = cand[0] if len(cand) == 1 else None
+        if meta is None:
+            miss.append((row.get("name") or key or "?").strip())
             continue
-        meta = vids[name]
-        old = bucket.get(name) or {}
+        key = meta["id"]
+        name = meta["name"]
+        old = bucket.get(key) or {}
         what = (row.get("what") if "what" in row else old.get("what") or "").strip()
         if not what:
             miss.append(name + "（缺 what）")
@@ -390,7 +403,7 @@ def write_media_desc(items):
                 allowed = set(vocab.get(dim) or [])
                 tags[dim] = [v for v in vals if v in allowed]
                 pending += [v for v in vals if v not in allowed]
-        bucket[name] = {
+        bucket[key] = {
             "what": what,
             "fit": [s.strip() for s in fit if str(s).strip()][:8],
             "note": (note or "").strip(),
@@ -407,8 +420,8 @@ def write_media_desc(items):
         pend_all += pending
     save_json(DESC, data)
 
-    left_v = sum(1 for n, v in vids.items() if v["kind"] == "video" and n not in bucket)
-    left_i = sum(1 for n, v in vids.items() if v["kind"] == "image" and n not in bucket)
+    left_v = sum(1 for v in vids if v["kind"] == "video" and v["id"] not in bucket)
+    left_i = sum(1 for v in vids if v["kind"] == "image" and v["id"] not in bucket)
     msg = "已写入 %d 条。还没写：视频 %d 条、图片 %d 条。" % (len(done), left_v, left_i)
     if pend_all:
         msg += "\n词表外的标签已记为待确认：%s" % "、".join(sorted(set(pend_all))[:12])
@@ -445,21 +458,28 @@ def read_shots(include_media=True):
         return "还没有分镜。请先在工作台点「生成分镜」。"
     st = d.get("stats") or {}
     prob = d.get("problems") or {}
+    mm = {x["id"]: x for x in media_list("all")}
     out = ["【分镜表】%d 个画面，总长 %s 秒，其中黑镜 %s 个、图片 %s 个"
            % (len(items), st.get("total_dur", "?"), st.get("black", "?"), st.get("images", 0)), ""]
     for s in items:
         out.append("画面 %d [%.2f 秒] %s" % (s["n"], s.get("dur", 0), s.get("text", "")))
         out.append("    画面内容：%s" % (s.get("scene") or "（未填）"))
-        out.append("    当前素材：%s" % (s.get("media") or "（未配）"))
+        mid = s.get("media") or ""
+        cur = "（未配）"
+        if mid:
+            cur = "%s  [id=%s]" % (mm.get(mid, {}).get("name", mid), mid)
+        out.append("    当前素材：%s" % cur)
         p = prob.get(str(s["n"])) or []
         if p:
             out.append("    问题：%s" % "；".join(p))
     if include_media:
         idx = load_desc()["items"]
         out += ["", "【素材索引】共 %d 条" % len(idx),
-                "（what = 拍的是什么，fit = 能配什么文案；图片只能补位，不超过画面总数 20%）", ""]
-        for name, v in idx.items():
-            out.append("%s [%s]" % (name, v.get("kind", "video")))
+                "（what = 拍的是什么，fit = 能配什么文案；图片只能补位，不超过画面总数 20%）",
+                "配素材时 media 传 [id=…]，不要传文件名。", ""]
+        for mid, v in idx.items():
+            name = mm.get(mid, {}).get("name", mid)
+            out.append("%s  [id=%s] [%s]" % (name, mid, v.get("kind", "video")))
             out.append("    what: %s" % v.get("what", ""))
             out.append("    fit : %s" % "、".join(v.get("fit") or []))
             tags = v.get("tags") or {}
@@ -478,7 +498,11 @@ def fill_shots(rows):
     if not items:
         return "还没有分镜。请先在工作台点「生成分镜」。"
     by_n = {s["n"]: s for s in items}
-    mm = {x["name"]: x for x in media_list("all")}
+    vids = media_list("all")
+    mm = {x["id"]: x for x in vids}
+    by_name = {}
+    for x in vids:
+        by_name.setdefault(x["name"], []).append(x)
     done, miss = [], []
     for r in rows:
         n = r.get("n")
@@ -486,9 +510,9 @@ def fill_shots(rows):
         if s is None:
             miss.append("画面 %s" % n)
             continue
-        name = (r.get("media") or "").strip()
+        key = (r.get("media") or "").strip()
         # 显式清空 = 留黑镜：media 传空串或 null，再在 note 里写补什么、多长、横竖
-        if "media" in r and not name:
+        if "media" in r and not key:
             s["media"] = ""
             s["src_in"] = 0.0
             s["src_out"] = 0.0
@@ -496,12 +520,15 @@ def fill_shots(rows):
             s["note"] = (r.get("note") or "").strip()
             done.append(n)
             continue
-        if name:
-            m = mm.get(name)
+        if key:
+            m = mm.get(key)
+            if not m:      # 兼容传文件名的情况，必须唯一
+                cand = by_name.get(key) or []
+                m = cand[0] if len(cand) == 1 else None
             if not m:
-                miss.append("%s（素材不存在）" % name)
+                miss.append("%s（素材不存在）" % key)
                 continue
-            s["media"] = name
+            s["media"] = m["id"]
             s["black"] = False
             if m["kind"] == "image":
                 s["src_in"] = 0.0

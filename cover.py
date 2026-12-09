@@ -246,8 +246,12 @@ def resolve_source(name, ts_frac=0.3):
     if not os.path.exists(SCAN_FILE):
         raise ValueError("素材清单还没生成，请先到第 4 步扫描素材")
     with open(SCAN_FILE, encoding="utf-8") as f:
-        scan = {x["name"]: x for x in (_json.load(f).get("items") or [])}
+        items = _json.load(f).get("items") or []
+    scan = {x.get("id") or x["name"]: x for x in items}
     m = scan.get(name)
+    if m is None:      # 老配置存的是文件名
+        cand = [x for x in items if x.get("name") == name]
+        m = cand[0] if len(cand) == 1 else None
     if not m:
         raise ValueError("素材不在清单里：%s" % name)
     if m.get("kind") != "video":
