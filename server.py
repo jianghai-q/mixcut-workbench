@@ -60,6 +60,8 @@ def reload_paths():
 
 SCAN = {"running": False, "total": 0, "done": 0, "items": [],
         "error": "", "dir": "", "aspect": "portrait"}
+SCAN_LOCK = threading.Lock()   # scan_result.json 读-改-写互斥：扫描线程 vs 删除接口
+_PURGED = set()                # 本次运行中被删掉的素材 id，重扫合并时不再带回
 
 RENDER = {"running": False, "stage": "", "msg": "", "log": [], "url": "",
           "at": "", "error": ""}
@@ -253,11 +255,13 @@ def purge_media(ids):
     ids = set(ids)
     if not ids:
         return 0
-    d = load_scan_file()
-    items = d.get("items") or []
-    gone = [x for x in items if x.get("id") in ids]
-    d["items"] = [x for x in items if x.get("id") not in ids]
-    save_scan_file(d)
+    _PURGED.update(ids)
+    with SCAN_LOCK:
+        d = load_scan_file()
+        items = d.get("items") or []
+        gone = [x for x in items if x.get("id") in ids]
+        d["items"] = [x for x in items if x.get("id") not in ids]
+        save_scan_file(d)
 
     idx = load_desc()
     for x in gone:
@@ -1116,16 +1120,18 @@ class H(BaseHTTPRequestHandler):
                 try:
                     items = media.scan(root, aspect, sheet_dir, SCAN, workers=4)
                     # 合并：同一个目录重扫就替换它自己，其它目录的素材保留
-                    d = load_scan_file()
-                    norm = os.path.normcase
-                    old = d.get("items") or []
-                    keep = [x for x in old
-                            if norm(os.path.abspath(x.get("root") or ""))
-                            != norm(os.path.abspath(root))]
-                    merged = keep + items
-                    d.update({"items": merged, "dir": root, "aspect": aspect,
-                              "at": datetime.now().isoformat(timespec="seconds")})
-                    save_scan_file(d)
+                    with SCAN_LOCK:
+                        d = load_scan_file()
+                        norm = os.path.normcase
+                        old = d.get("items") or []
+                        keep = [x for x in old
+                                if norm(os.path.abspath(x.get("root") or ""))
+                                != norm(os.path.abspath(root))]
+                        merged = [x for x in keep + items
+                                  if x.get("id") not in _PURGED]
+                        d.update({"items": merged, "dir": root, "aspect": aspect,
+                                  "at": datetime.now().isoformat(timespec="seconds")})
+                        save_scan_file(d)
                     with open(log, "w", encoding="utf-8") as f:
                         f.write("root %s -> %d, total %d\n" % (root, len(items), len(merged)))
                     if lid:

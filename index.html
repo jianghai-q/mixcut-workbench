@@ -1760,9 +1760,9 @@ async function renderPickRec() {
   const seen = new Set(), items = [];
   for (const r of results) {
     for (const x of (r.items || [])) {
-      if (seen.has(x.name)) continue;
+      if (seen.has(x.id)) continue;
       if (pkKind !== "all" && x.kind !== pkKind) continue;
-      seen.add(x.name);
+      seen.add(x.id);
       items.push(x);
     }
   }
