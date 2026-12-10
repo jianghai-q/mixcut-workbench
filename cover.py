@@ -244,7 +244,7 @@ def resolve_source(name, ts_frac=0.3):
     """素材可以是图片，也可以是视频——视频按时间比例抽一帧当封面底图"""
     import json as _json
     if not os.path.exists(SCAN_FILE):
-        raise ValueError("素材清单还没生成，请先到第 4 步扫描素材")
+        raise ValueError("素材清单还没生成，请先到第 2 步扫描素材")
     with open(SCAN_FILE, encoding="utf-8") as f:
         items = _json.load(f).get("items") or []
     scan = {x.get("id") or x["name"]: x for x in items}

@@ -297,7 +297,7 @@ def _has_tags(d):
 def read_media(only_missing=False, only_untagged=False, limit=0, kind="all"):
     vids = media_list(kind)
     if not vids:
-        return "混剪工作台还没有可用素材。请先在第 4 步填目录并扫描。"
+        return "混剪工作台还没有可用素材。请先在第 2 步填目录并扫描。"
     desc = load_desc()["items"]
 
     rows = []

@@ -592,11 +592,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
     </div>
     <div class="tabs">
       <button class="tab on" data-tab="text">1 · 文案与口播</button>
-      <button class="tab" data-tab="media">4 · 素材</button>
-      <button class="tab" data-tab="desc">5 · 素材描述</button>
-      <button class="tab" data-tab="shots">6 · 分镜</button>
-      <button class="tab" data-tab="cover">7 · 封面</button>
-      <button class="tab" data-tab="render">8 · 成片</button>
+      <button class="tab" data-tab="media">2 · 素材</button>
+      <button class="tab" data-tab="desc">3 · 素材描述</button>
+      <button class="tab" data-tab="shots">4 · 分镜</button>
+      <button class="tab" data-tab="cover">5 · 封面</button>
+      <button class="tab" data-tab="render">6 · 成片</button>
     </div>
     <div class="spacer"></div>
     <div class="save"><span class="dot" id="dot"></span><span id="saveText">—</span></div>
@@ -806,7 +806,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
         <button class="gen" id="buildShots">按当前划分重建</button>
         <button class="sbtn" id="resetPlan">全部还原为一句一画面</button>
         <button class="sbtn" id="matchCopy">复制「配素材」的话</button>
-        <span class="shot-stat" id="shotStat">还没有分镜。先在第 4 步扫好素材、在第 1 步算好时码，再点生成。</span>
+        <span class="shot-stat" id="shotStat">还没有分镜。先在第 2 步扫好素材、在第 1 步算好时码，再点生成。</span>
       </div>
       <div class="aihint" id="matchHint" style="display:none"></div>
       <div class="sd-wrap">
@@ -1418,12 +1418,12 @@ function paintMatchHint(items) {
   const pending = items.filter(s => !s.media && !s.black).length;
   el.style.display = "block";
   if (!pending) {
-    el.textContent = "所有画面都配好了。可以逐条校对，或直接去第 8 步生成成片。";
+    el.textContent = "所有画面都配好了。可以逐条校对，或直接去第 6 步生成成片。";
     return;
   }
   const desc = descAll
     ? `素材描述 ${descDone}/${descAll}。`
-    : "还没有素材描述，先去第 5 步让 AI 写。";
+    : "还没有素材描述，先去第 3 步让 AI 写。";
   el.textContent = `${desc}还有 ${pending} 个画面没配素材。点「复制「配素材」的话」发给 AI，它会用 read_shots + fill_shots 配好。`;
 }
 
@@ -1530,7 +1530,7 @@ function shotDetail(s, items, problems) {
         ? `<img src="${img}" data-zoom="${img}" alt="">`
         : `<span class="empty">${s.black
           ? "黑镜 · 待补画面<br><span style='color:#94a3b8;font-size:11px'>补什么见右侧</span>"
-          : "这条素材没有缩略图<br>换一条，或回第 4 步重扫"}</span>`}</div>
+          : "这条素材没有缩略图<br>换一条，或回第 2 步重扫"}</span>`}</div>
       <div class="sd-cap">${img ? (isImg ? "图片素材 · 点图放大" : "四帧预览 · 点图放大") : ""}</div>
     </div>
     <div class="sd-fields">
@@ -1961,7 +1961,7 @@ document.getElementById("renderBtn").addEventListener("click", async () => {
   };
   if (body.cover && !coverExported) {
     document.getElementById("rStat").innerHTML =
-      `<span class="warn">还没导出封面，这次会跳过片头（先到「6 · 封面」点导出）</span>`;
+      `<span class="warn">还没导出封面，这次会跳过片头（先到「5 · 封面」点导出）</span>`;
   }
   try {
     const r = await fetch("/api/render", {
@@ -2212,7 +2212,7 @@ function descTagsParam() {
 function paintDescStat(d) {
   const el = document.getElementById("descStat");
   if (!d || !d.all) {
-    el.textContent = "还没有素材。先到第 4 步填目录并扫描。";
+    el.textContent = "还没有素材。先到第 2 步填目录并扫描。";
     return;
   }
   el.textContent = `共 ${d.all} 条 · 已描述 ${d.done} · 待描述 ${d.todo} · 已标注 ${d.tagged || 0} · 当前筛出 ${d.total}`;
