@@ -382,6 +382,26 @@ audio{flex:1;min-width:220px;height:34px}
   height:calc(100vh - 200px);max-height:calc(100vh - 200px);
   border:1px dashed #334155;
 }
+/* 预览上的拖动层：三个文字元素各一个框 */
+.cframe{position:relative;justify-self:center;max-width:100%;line-height:0}
+.chits{position:absolute;inset:0}
+.chit{
+  position:absolute;border:1px dashed transparent;border-radius:6px;cursor:move;
+  transform:translate(-50%,-50%);touch-action:none;
+}
+.chit:hover{border-color:rgba(59,130,246,.8);background:rgba(59,130,246,.08)}
+.chit span{
+  position:absolute;left:0;top:-17px;font-size:10px;line-height:1.5;padding:0 5px;
+  border-radius:4px;background:rgba(15,23,42,.72);color:#fff;opacity:0;white-space:nowrap;
+}
+.chit:hover span{opacity:1}
+.ctabs{display:flex;gap:6px}
+.ctabs button{
+  flex:1;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 0;
+  font-size:12px;color:var(--muted);cursor:pointer;
+}
+.ctabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.sdrag{font-size:11px;color:var(--faint);line-height:1.5}
 .sline textarea{
   width:100%;border:1px solid var(--line);border-radius:6px;padding:4px 6px;
   font-size:12px;font-family:inherit;line-height:1.45;resize:vertical;color:var(--text);
@@ -759,7 +779,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
         <span class="shot-stat" id="coverStat">选一张素材，改文案，右边调参数</span>
       </div>
       <div class="cbody">
-        <img id="coverPreview" class="cpreview" alt="封面预览">
+        <div class="cframe">
+          <img id="coverPreview" class="cpreview" alt="封面预览">
+          <div class="chits" id="coverHits"></div>
+        </div>
         <div class="rside" id="coverPanel">
           <div class="sgroup">
             <div class="sline"><span>素材</span><button class="sbtn" id="coverPick2" style="width:100%;text-align:left">选择 ›</button><b></b></div>
@@ -768,34 +791,88 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
             <div class="sline"><span>缩放</span><input type="range" id="cZoom" min="100" max="220" step="2"><b id="cZoomV">100</b></div>
           </div>
 
-          <div class="sgroup">
-            <div class="sline"><span>标题</span><textarea id="cTitle" rows="2" placeholder="回车换行"></textarea><b></b></div>
-            <div class="sline"><span>字号</span><input type="range" id="cTitleSize" min="60" max="200" step="2"><b id="cTitleSizeV">124</b></div>
-            <div class="sline"><span>字体</span><select id="cFont"></select><b></b></div>
-            <div class="shead"><label>渐变填充</label><input type="checkbox" id="cGradOn"></div>
-            <div class="sline"><span>上</span><input type="color" id="cGrad1"><b></b></div>
-            <div class="sline"><span>下</span><input type="color" id="cGrad2"><b></b></div>
-            <div class="sline"><span>描边</span><input type="range" id="cStroke" min="0" max="24" step="1"><b id="cStrokeV">10</b></div>
-            <div class="sline"><span>色</span><input type="color" id="cStrokeColor"><b></b></div>
-            <div class="shead"><label>阴影</label><input type="checkbox" id="cShadowOn"></div>
-            <div class="sline"><span>色</span><input type="color" id="cShadowColor"><b></b></div>
-            <div class="sline"><span>浓度</span><input type="range" id="cShadowAlpha" min="0" max="100" step="5"><b id="cShadowAlphaV">62</b></div>
-            <div class="sline"><span>距离</span><input type="range" id="cShadowDist" min="0" max="60" step="1"><b id="cShadowDistV">18</b></div>
-            <div class="sline"><span>模糊</span><input type="range" id="cShadowBlur" min="0" max="60" step="1"><b id="cShadowBlurV">22</b></div>
+          <div class="ctabs" id="coverTabs">
+            <button class="on" data-el="Title">标题</button>
+            <button data-el="Sub">副标题</button>
+            <button data-el="Badge">角标</button>
           </div>
 
-          <div class="sgroup">
-            <div class="sline"><span>副标题</span><input id="cSub" type="text"><b></b></div>
-            <div class="sline"><span>字号</span><input type="range" id="cSubSize" min="24" max="72" step="2"><b id="cSubSizeV">42</b></div>
-            <div class="shead"><label>角标</label><input type="checkbox" id="cBadgeOn"></div>
+          <div class="sgroup cel" data-el="Title">
+            <div class="sdrag">在左侧预览上拖动「标题」框可直接改位置</div>
+            <div class="sline"><span>文字</span><textarea id="cTitle" rows="2" placeholder="回车换行"></textarea><b></b></div>
+            <div class="sline"><span>字号</span><input type="range" id="cTitleSize" min="40" max="220" step="2"><b id="cTitleSizeV">124</b></div>
+            <div class="sline"><span>字体</span><select id="cTitleFont"></select><b></b></div>
+            <div class="sline"><span>颜色</span><input type="color" id="cTitleColor"><b></b></div>
+            <div class="shead"><label>渐变填充</label><input type="checkbox" id="cTitleGradOn"></div>
+            <div class="sline"><span>上</span><input type="color" id="cTitleGrad1"><b></b></div>
+            <div class="sline"><span>下</span><input type="color" id="cTitleGrad2"><b></b></div>
+            <div class="sline"><span>描边</span><input type="range" id="cTitleStroke" min="0" max="24" step="1"><b id="cTitleStrokeV">10</b></div>
+            <div class="sline"><span>描边色</span><input type="color" id="cTitleStrokeColor"><b></b></div>
+            <div class="shead"><label>背景底板</label><input type="checkbox" id="cTitleBoxOn"></div>
+            <div class="sline"><span>底色</span><input type="color" id="cTitleBoxColor"><b></b></div>
+            <div class="sline"><span>透明度</span><input type="range" id="cTitleBoxAlpha" min="0" max="100" step="5"><b id="cTitleBoxAlphaV">45</b></div>
+            <div class="sline"><span>圆角</span><input type="range" id="cTitleBoxRadius" min="0" max="80" step="1"><b id="cTitleBoxRadiusV">24</b></div>
+            <div class="sline"><span>内边距</span><input type="range" id="cTitleBoxPad" min="0" max="80" step="1"><b id="cTitleBoxPadV">28</b></div>
+            <div class="shead"><label>阴影</label><input type="checkbox" id="cTitleShadowOn"></div>
+            <div class="sline"><span>颜色</span><input type="color" id="cTitleShadowColor"><b></b></div>
+            <div class="sline"><span>浓度</span><input type="range" id="cTitleShadowAlpha" min="0" max="100" step="5"><b id="cTitleShadowAlphaV">62</b></div>
+            <div class="sline"><span>距离</span><input type="range" id="cTitleShadowDist" min="0" max="80" step="1"><b id="cTitleShadowDistV">18</b></div>
+            <div class="sline"><span>角度</span><input type="range" id="cTitleShadowAngle" min="0" max="355" step="5"><b id="cTitleShadowAngleV">90</b></div>
+            <div class="sline"><span>模糊</span><input type="range" id="cTitleShadowBlur" min="0" max="60" step="1"><b id="cTitleShadowBlurV">22</b></div>
+          </div>
+
+          <div class="sgroup cel" data-el="Sub" style="display:none">
+            <div class="sdrag">在左侧预览上拖动「副标题」框可直接改位置</div>
+            <div class="sline"><span>文字</span><input id="cSub" type="text"><b></b></div>
+            <div class="sline"><span>字号</span><input type="range" id="cSubSize" min="20" max="120" step="2"><b id="cSubSizeV">42</b></div>
+            <div class="sline"><span>字体</span><select id="cSubFont"></select><b></b></div>
+            <div class="sline"><span>颜色</span><input type="color" id="cSubColor"><b></b></div>
+            <div class="shead"><label>渐变填充</label><input type="checkbox" id="cSubGradOn"></div>
+            <div class="sline"><span>上</span><input type="color" id="cSubGrad1"><b></b></div>
+            <div class="sline"><span>下</span><input type="color" id="cSubGrad2"><b></b></div>
+            <div class="sline"><span>描边</span><input type="range" id="cSubStroke" min="0" max="24" step="1"><b id="cSubStrokeV">0</b></div>
+            <div class="sline"><span>描边色</span><input type="color" id="cSubStrokeColor"><b></b></div>
+            <div class="shead"><label>背景底板</label><input type="checkbox" id="cSubBoxOn"></div>
+            <div class="sline"><span>底色</span><input type="color" id="cSubBoxColor"><b></b></div>
+            <div class="sline"><span>透明度</span><input type="range" id="cSubBoxAlpha" min="0" max="100" step="5"><b id="cSubBoxAlphaV">45</b></div>
+            <div class="sline"><span>圆角</span><input type="range" id="cSubBoxRadius" min="0" max="80" step="1"><b id="cSubBoxRadiusV">24</b></div>
+            <div class="sline"><span>内边距</span><input type="range" id="cSubBoxPad" min="0" max="80" step="1"><b id="cSubBoxPadV">28</b></div>
+            <div class="shead"><label>阴影</label><input type="checkbox" id="cSubShadowOn"></div>
+            <div class="sline"><span>颜色</span><input type="color" id="cSubShadowColor"><b></b></div>
+            <div class="sline"><span>浓度</span><input type="range" id="cSubShadowAlpha" min="0" max="100" step="5"><b id="cSubShadowAlphaV">55</b></div>
+            <div class="sline"><span>距离</span><input type="range" id="cSubShadowDist" min="0" max="80" step="1"><b id="cSubShadowDistV">12</b></div>
+            <div class="sline"><span>角度</span><input type="range" id="cSubShadowAngle" min="0" max="355" step="5"><b id="cSubShadowAngleV">90</b></div>
+            <div class="sline"><span>模糊</span><input type="range" id="cSubShadowBlur" min="0" max="60" step="1"><b id="cSubShadowBlurV">16</b></div>
+          </div>
+
+          <div class="sgroup cel" data-el="Badge" style="display:none">
+            <div class="sdrag">在左侧预览上拖动「角标」框可直接改位置</div>
+            <div class="shead"><label>显示角标</label><input type="checkbox" id="cBadgeOn"></div>
             <div class="sline"><span>文字</span><input id="cBadge" type="text"><b></b></div>
-            <div class="sline"><span>字号</span><input type="range" id="cBadgeSize" min="20" max="64" step="2"><b id="cBadgeSizeV">32</b></div>
+            <div class="sline"><span>字号</span><input type="range" id="cBadgeSize" min="16" max="96" step="2"><b id="cBadgeSizeV">32</b></div>
+            <div class="sline"><span>字体</span><select id="cBadgeFont"></select><b></b></div>
+            <div class="sline"><span>颜色</span><input type="color" id="cBadgeColor"><b></b></div>
+            <div class="shead"><label>渐变填充</label><input type="checkbox" id="cBadgeGradOn"></div>
+            <div class="sline"><span>上</span><input type="color" id="cBadgeGrad1"><b></b></div>
+            <div class="sline"><span>下</span><input type="color" id="cBadgeGrad2"><b></b></div>
+            <div class="sline"><span>描边</span><input type="range" id="cBadgeStroke" min="0" max="16" step="1"><b id="cBadgeStrokeV">0</b></div>
+            <div class="sline"><span>描边色</span><input type="color" id="cBadgeStrokeColor"><b></b></div>
+            <div class="shead"><label>背景底板</label><input type="checkbox" id="cBadgeBoxOn"></div>
+            <div class="sline"><span>底色</span><input type="color" id="cBadgeBoxColor"><b></b></div>
+            <div class="sline"><span>透明度</span><input type="range" id="cBadgeBoxAlpha" min="0" max="100" step="5"><b id="cBadgeBoxAlphaV">100</b></div>
+            <div class="sline"><span>圆角</span><input type="range" id="cBadgeBoxRadius" min="0" max="80" step="1"><b id="cBadgeBoxRadiusV">30</b></div>
+            <div class="sline"><span>内边距</span><input type="range" id="cBadgeBoxPad" min="0" max="80" step="1"><b id="cBadgeBoxPadV">23</b></div>
+            <div class="shead"><label>阴影</label><input type="checkbox" id="cBadgeShadowOn"></div>
+            <div class="sline"><span>颜色</span><input type="color" id="cBadgeShadowColor"><b></b></div>
+            <div class="sline"><span>浓度</span><input type="range" id="cBadgeShadowAlpha" min="0" max="100" step="5"><b id="cBadgeShadowAlphaV">55</b></div>
+            <div class="sline"><span>距离</span><input type="range" id="cBadgeShadowDist" min="0" max="80" step="1"><b id="cBadgeShadowDistV">8</b></div>
+            <div class="sline"><span>角度</span><input type="range" id="cBadgeShadowAngle" min="0" max="355" step="5"><b id="cBadgeShadowAngleV">90</b></div>
+            <div class="sline"><span>模糊</span><input type="range" id="cBadgeShadowBlur" min="0" max="60" step="1"><b id="cBadgeShadowBlurV">10</b></div>
           </div>
 
           <div class="sgroup">
             <div class="sline"><span>压暗</span><input type="range" id="cScrim" min="0" max="100" step="5"><b id="cScrimV">72</b></div>
             <div class="sline"><span>起点</span><input type="range" id="cScrimStart" min="0" max="90" step="5"><b id="cScrimStartV">40</b></div>
-            <div class="sline"><span>下边距</span><input type="range" id="cMargin" min="60" max="400" step="10"><b id="cMarginV">150</b></div>
           </div>
         </div>
       </div>
@@ -2526,98 +2603,141 @@ setInterval(() => {
 let coverConf = null, coverImages = [], coverTimer = null, cpKind = "all", cpKw = "";
 let coverExported = false;
 
+let coverBoxes = null;
+const COVER_TEXT_ID = { Title: "cTitle", Sub: "cSub", Badge: "cBadge" };
+
 async function loadCover() {
   const d = await fetch("/api/cover/config", { cache: "no-store" }).then(r => r.json());
   coverImages = d.images || [];
-  const f = document.getElementById("cFont");
-  if (!f.dataset.filled) {
-    f.innerHTML = d.fonts.map(n => `<option>${esc(n)}</option>`).join("");
-    f.dataset.filled = "1";
-  }
+  ["Title", "Sub", "Badge"].forEach(p => {
+    const s = document.getElementById("c" + p + "Font");
+    if (s && !s.dataset.filled) {
+      s.innerHTML = d.fonts.map(n => `<option>${esc(n)}</option>`).join("");
+      s.dataset.filled = "1";
+    }
+  });
   coverConf = d.conf;
   coverExported = !!d.exported;
   paintCover(d.conf);
   if (d.conf.image) refreshCover();
   else {
     document.getElementById("coverPreview").removeAttribute("src");
+    document.getElementById("coverHits").innerHTML = "";
     document.getElementById("coverStat").textContent = "先点「换素材」选一张图";
   }
 }
 
+function setRange(id, v) {
+  const e = document.getElementById(id);
+  if (!e) return;
+  e.value = v;
+  const l = document.getElementById(id + "V");
+  if (l) l.textContent = e.value;
+}
+
+function paintEl(p, e) {
+  const id = k => "c" + p + k;
+  const g = k => document.getElementById(id(k));
+  document.getElementById(COVER_TEXT_ID[p]).value = e.text || "";
+  setRange(id("Size"), e.size);
+  g("Font").value = e.family;
+  g("Color").value = e.color;
+  const gr = e.gradient || {};
+  g("GradOn").checked = !!gr.on;
+  g("Grad1").value = gr.top || e.color;
+  g("Grad2").value = gr.bottom || e.color;
+  setRange(id("Stroke"), e.stroke);
+  g("StrokeColor").value = e.stroke_color;
+  const b = e.box || {};
+  g("BoxOn").checked = !!b.on;
+  g("BoxColor").value = b.color || "#000000";
+  setRange(id("BoxAlpha"), Math.round((b.alpha == null ? 1 : b.alpha) * 100));
+  setRange(id("BoxRadius"), b.radius < 0 ? +g("BoxRadius").max : (b.radius || 0));
+  setRange(id("BoxPad"), b.pad_x == null ? 0 : b.pad_x);
+  const s = e.shadow || {};
+  g("ShadowOn").checked = !!s.on;
+  g("ShadowColor").value = s.color || "#000000";
+  setRange(id("ShadowAlpha"), Math.round((s.alpha == null ? 0.55 : s.alpha) * 100));
+  setRange(id("ShadowDist"), s.distance == null ? 12 : s.distance);
+  setRange(id("ShadowAngle"), s.angle == null ? 90 : s.angle);
+  setRange(id("ShadowBlur"), s.blur == null ? 16 : s.blur);
+  if (p === "Badge") document.getElementById("cBadgeOn").checked = e.on !== false;
+}
+
 function paintCover(c) {
-  const g = id => document.getElementById(id);
   const ci = (coverImages || []).find(x => x.id === c.image);
   const cLabel = ci ? ci.name : (c.image || "");
-  g("coverPick2").textContent = cLabel ? (cLabel.length > 22 ? cLabel.slice(0, 20) + "…" : cLabel) : "选择 ›";
-  g("cFx").value = Math.round((c.focus.x || 0.5) * 100);
-  g("cFxV").textContent = g("cFx").value;
-  g("cFy").value = Math.round((c.focus.y || 0.5) * 100);
-  g("cFyV").textContent = g("cFy").value;
-  g("cZoom").value = Math.round((c.focus.zoom || 1) * 100);
-  g("cZoomV").textContent = g("cZoom").value;
-  g("cTitle").value = c.title.text;
-  g("cTitleSize").value = c.title.size;
-  g("cTitleSizeV").textContent = c.title.size;
-  g("cFont").value = c.title.family;
-  const grad = (c.title.gradient || "").split(",");
-  g("cGradOn").checked = !!(c.title.gradient || "").trim();
-  g("cGrad1").value = (grad[0] || "#FFE9A8").trim();
-  g("cGrad2").value = (grad[1] || c.title.color || "#FFB020").trim();
-  g("cStroke").value = c.title.stroke;
-  g("cStrokeV").textContent = c.title.stroke;
-  g("cStrokeColor").value = c.title.stroke_color;
-  const sh = c.title.shadow || {};
-  g("cShadowOn").checked = sh.on !== false;
-  g("cShadowColor").value = sh.color || "#000000";
-  g("cShadowAlpha").value = Math.round((sh.alpha == null ? 0.62 : sh.alpha) * 100);
-  g("cShadowAlphaV").textContent = g("cShadowAlpha").value;
-  g("cShadowDist").value = sh.distance == null ? 18 : sh.distance;
-  g("cShadowDistV").textContent = g("cShadowDist").value;
-  g("cShadowBlur").value = sh.blur == null ? 22 : sh.blur;
-  g("cShadowBlurV").textContent = g("cShadowBlur").value;
-  g("cSub").value = c.subtitle.text;
-  g("cSubSize").value = c.subtitle.size;
-  g("cSubSizeV").textContent = c.subtitle.size;
-  g("cBadgeOn").checked = !!c.badge.on;
-  g("cBadge").value = c.badge.text || "";
-  g("cBadgeSize").value = c.badge.size || 32;
-  g("cBadgeSizeV").textContent = g("cBadgeSize").value;
-  g("cScrim").value = Math.round((c.scrim.alpha || 0) * 100);
-  g("cScrimV").textContent = g("cScrim").value;
-  g("cScrimStart").value = Math.round((c.scrim.start || 0) * 100);
-  g("cScrimStartV").textContent = g("cScrimStart").value;
-  g("cMargin").value = c.margin;
-  g("cMarginV").textContent = c.margin;
+  document.getElementById("coverPick2").textContent = cLabel ? (cLabel.length > 22 ? cLabel.slice(0, 20) + "…" : cLabel) : "选择 ›";
+  setRange("cFx", Math.round((c.focus.x || 0.5) * 100));
+  setRange("cFy", Math.round((c.focus.y || 0.45) * 100));
+  setRange("cZoom", Math.round((c.focus.zoom || 1) * 100));
+  paintEl("Title", c.title || {});
+  paintEl("Sub", c.subtitle || {});
+  paintEl("Badge", c.badge || {});
+  setRange("cScrim", Math.round(((c.scrim || {}).alpha || 0) * 100));
+  setRange("cScrimStart", Math.round(((c.scrim || {}).start || 0) * 100));
+}
+
+function collectEl(p, key) {
+  const id = k => "c" + p + k;
+  const v = k => document.getElementById(id(k)).value;
+  const ck = k => document.getElementById(id(k)).checked;
+  const old = (coverConf && coverConf[key]) || {};
+  const pad = +v("BoxPad");
+  return {
+    text: document.getElementById(COVER_TEXT_ID[p]).value,
+    size: +v("Size"), family: v("Font"), color: v("Color"),
+    line_gap: old.line_gap || (p === "Title" ? 1.14 : 1.2),
+    stroke: +v("Stroke"), stroke_color: v("StrokeColor"),
+    gradient: { on: ck("GradOn"), top: v("Grad1"), bottom: v("Grad2") },
+    box: { on: ck("BoxOn"), color: v("BoxColor"), alpha: +v("BoxAlpha") / 100,
+           radius: +v("BoxRadius"), pad_x: pad, pad_y: Math.round(pad * 0.6) },
+    shadow: { on: ck("ShadowOn"), color: v("ShadowColor"),
+              alpha: +v("ShadowAlpha") / 100, distance: +v("ShadowDist"),
+              angle: +v("ShadowAngle"), blur: +v("ShadowBlur") },
+    pos: old.pos || { x: 50, y: 80 },
+  };
 }
 
 function collectCover() {
-  const g = id => document.getElementById(id).value;
-  const on = id => document.getElementById(id).checked;
+  const g = id => document.getElementById(id);
+  const old = coverConf || {};
+  const badge = collectEl("Badge", "badge");
+  badge.on = g("cBadgeOn").checked;
   return {
-    image: (coverConf && coverConf.image) || "",
-    template: "left_bottom",
-    src_ts: (coverConf && coverConf.src_ts) || 0.3,
-    focus: { x: +g("cFx") / 100, y: +g("cFy") / 100, zoom: +g("cZoom") / 100 },
-    title: {
-      text: g("cTitle"), size: +g("cTitleSize"), family: g("cFont"),
-      color: g("cGrad1"), line_gap: 1.14,
-      stroke: +g("cStroke"), stroke_color: g("cStrokeColor"),
-      gradient: on("cGradOn") ? `${g("cGrad1")},${g("cGrad2")}` : "",
-      shadow: {
-        on: on("cShadowOn"), color: g("cShadowColor"),
-        alpha: (+g("cShadowAlpha")) / 100, distance: +g("cShadowDist"),
-        angle: 90, blur: +g("cShadowBlur")
-      }
-    },
-    subtitle: {
-      text: g("cSub"), size: +g("cSubSize"), family: "微软雅黑",
-      color: "#E9EEF6", stroke: 0, stroke_color: "#000000"
-    },
-    badge: { on: on("cBadgeOn"), text: g("cBadge"), size: +g("cBadgeSize"),
-             color: "#0B0B0B", bg: "#FFC24B" },
-    scrim: { on: true, alpha: +g("cScrim") / 100, start: +g("cScrimStart") / 100 },
-    margin: +g("cMargin")
+    image: old.image || "",
+    src_ts: old.src_ts || 0.3,
+    focus: { x: +g("cFx").value / 100, y: +g("cFy").value / 100, zoom: +g("cZoom").value / 100 },
+    title: collectEl("Title", "title"),
+    subtitle: collectEl("Sub", "subtitle"),
+    badge: badge,
+    scrim: { on: true, alpha: +g("cScrim").value / 100, start: +g("cScrimStart").value / 100 },
   };
+}
+
+async function loadCoverBoxes() {
+  const hits = document.getElementById("coverHits");
+  if (!coverConf || !coverConf.image) { hits.innerHTML = ""; coverBoxes = null; return; }
+  try {
+    const d = await fetch("/api/cover/boxes", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conf: collectCover() })
+    }).then(r => r.json());
+    if (!d.ok) return;
+    coverBoxes = d.boxes;
+    paintHits();
+  } catch (e) { /* 忽略 */ }
+}
+
+function paintHits() {
+  const wrap = document.getElementById("coverHits");
+  if (!coverBoxes || !coverConf) { wrap.innerHTML = ""; return; }
+  const names = { title: "标题", subtitle: "副标题", badge: "角标" };
+  wrap.innerHTML = Object.entries(coverBoxes).map(([k, b]) => {
+    const p = (coverConf[k] && coverConf[k].pos) || { x: 50, y: 50 };
+    return `<div class="chit" data-el="${esc(k)}" style="left:${p.x}%;top:${p.y}%;`
+      + `width:${b.w / 10.8}%;height:${b.h / 19.2}%"><span>${names[k] || esc(k)}</span></div>`;
+  }).join("");
 }
 
 async function refreshCover() {
@@ -2641,7 +2761,10 @@ async function refreshCover() {
     const u = URL.createObjectURL(blob);
     img.dataset.u = u;
     img.src = u;
-    document.getElementById("coverStat").textContent = `9:16 · 1080×1920 · ${(coverImages.find(x => x.id === conf.image) || {}).name || "已生成"}`;
+    const ci = (coverImages || []).find(x => x.id === conf.image);
+    document.getElementById("coverStat").textContent =
+      `9:16 · 1080×1920 · ${ci ? ci.name : "已生成"} · 拖动文字可改位置`;
+    loadCoverBoxes();
   } catch (e) { /* 忽略 */ }
 }
 
@@ -2651,15 +2774,54 @@ function onCoverInput() {
 }
 
 document.getElementById("coverPanel").addEventListener("input", (ev) => {
-  const map = { cFx: "cFxV", cFy: "cFyV", cZoom: "cZoomV", cTitleSize: "cTitleSizeV",
-                cStroke: "cStrokeV", cSubSize: "cSubSizeV", cScrim: "cScrimV",
-                cScrimStart: "cScrimStartV", cMargin: "cMarginV", cBadgeSize: "cBadgeSizeV",
-                cShadowAlpha: "cShadowAlphaV", cShadowDist: "cShadowDistV",
-                cShadowBlur: "cShadowBlurV" };
-  const l = map[ev.target.id];
-  if (l) document.getElementById(l).textContent = ev.target.value;
+  const t = ev.target;
+  if (t.type === "range") {
+    const l = document.getElementById(t.id + "V");
+    if (l) l.textContent = t.value;
+  }
   onCoverInput();
 });
+
+/* 面板切换：标题 / 副标题 / 角标，三组控件完全同构 */
+document.getElementById("coverTabs").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-el]");
+  if (!b) return;
+  document.querySelectorAll("#coverTabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("#coverPanel .cel").forEach(x =>
+    x.style.display = x.dataset.el === b.dataset.el ? "" : "none");
+});
+
+/* 预览上拖动文字：按画布 1080×1920 的百分比定位 */
+let chDrag = null;
+
+document.getElementById("coverHits").addEventListener("pointerdown", (ev) => {
+  const h = ev.target.closest("[data-el]");
+  if (!h || !coverConf) return;
+  const el = h.dataset.el;
+  if (!coverConf[el]) return;
+  ev.preventDefault();
+  const r = document.getElementById("coverPreview").getBoundingClientRect();
+  if (!r.width) return;
+  const pos = coverConf[el].pos || (coverConf[el].pos = { x: 50, y: 80 });
+  chDrag = { el, r, x0: ev.clientX, y0: ev.clientY, px: pos.x, py: pos.y };
+  h.setPointerCapture(ev.pointerId);
+});
+
+document.getElementById("coverHits").addEventListener("pointermove", (ev) => {
+  if (!chDrag) return;
+  const p = coverConf[chDrag.el].pos;
+  p.x = Math.max(0, Math.min(100, chDrag.px + (ev.clientX - chDrag.x0) / chDrag.r.width * 100));
+  p.y = Math.max(0, Math.min(100, chDrag.py + (ev.clientY - chDrag.y0) / chDrag.r.height * 100));
+  paintHits();
+  onCoverInput();
+});
+
+["pointerup", "pointercancel"].forEach(t =>
+  document.getElementById("coverHits").addEventListener(t, () => {
+    if (!chDrag) return;
+    chDrag = null;
+    refreshCover();       // 拖动结束再出图，顺便重取文字框
+  }));
 
 document.getElementById("coverExport").addEventListener("click", async () => {
   const r = await fetch("/api/cover/export", {

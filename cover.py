@@ -40,38 +40,97 @@ def load_font(family, size, bold=True):
     return ImageFont.truetype(os.path.join(FONT_DIR, bd if bold else reg), int(size))
 
 
+GRAD = {"on": False, "top": "#FFFFFF", "bottom": "#FFB020"}
+BOX = {"on": False, "color": "#000000", "alpha": 0.45, "radius": 24,
+       "pad_x": 28, "pad_y": 16}
+SHADOW = {"on": False, "color": "#000000", "alpha": 0.55,
+          "distance": 12, "angle": 90, "blur": 16}
+
+
+def _element(text="", size=48, family="微软雅黑", color="#FFFFFF",
+             shadow_on=False, pos=(50, 80)):
+    """三个文字元素共用同一套字段：文字、字体、填充、描边、底板、阴影、位置"""
+    return {"text": text, "size": size, "family": family, "color": color,
+            "line_gap": 1.2, "stroke": 0, "stroke_color": "#000000",
+            "gradient": dict(GRAD, top=color, bottom=color),
+            "box": dict(BOX), "shadow": dict(SHADOW, on=shadow_on),
+            "pos": {"x": pos[0], "y": pos[1]}}
+
+
 DEFAULT = {
     "image": "",
-    "template": "left_bottom",
+    "src_ts": 0.3,
     "focus": {"x": 0.5, "y": 0.45, "zoom": 1.0},
-    "title": {"text": "一套课\n两个月的现金流", "size": 124, "family": "阿里巴巴普惠体",
-              "color": "#FFFFFF", "line_gap": 1.14, "stroke": 10, "stroke_color": "#0B0B0B",
-              "gradient": "#FFE9A8,#FFB020",
-              "shadow": {"on": True, "color": "#000000", "alpha": 0.62,
-                         "distance": 18, "angle": 90, "blur": 22}},
-    "subtitle": {"text": "创木星球 PBL 木作课 · 招商说明", "size": 42,
-                 "family": "微软雅黑", "color": "#E9EEF6", "stroke": 0, "stroke_color": "#000000"},
-    "badge": {"on": True, "text": "创木星球", "size": 32, "color": "#0B0B0B",
-              "bg": "#FFC24B"},
+    "title": dict(_element("一套课\n两个月的现金流", 124, "阿里巴巴普惠体",
+                           shadow_on=True, pos=(54, 80)),
+                  line_gap=1.14, stroke=10, stroke_color="#0B0B0B",
+                  gradient={"on": True, "top": "#FFE9A8", "bottom": "#FFB020"},
+                  shadow={"on": True, "color": "#000000", "alpha": 0.62,
+                          "distance": 18, "angle": 90, "blur": 22}),
+    "subtitle": _element("创木星球 PBL 木作课 · 招商说明", 42, "微软雅黑",
+                         "#E9EEF6", pos=(46, 90)),
+    "badge": dict(_element("创木星球", 32, "微软雅黑", "#0B0B0B", pos=(22, 10)),
+                  on=True,
+                  box={"on": True, "color": "#FFC24B", "alpha": 1,
+                       "radius": -1, "pad_x": 23, "pad_y": 13}),
     "scrim": {"on": True, "alpha": 0.72, "start": 0.40},
-    "margin": 150,
 }
 
 
-def load_conf():
+def _norm_el(name, el):
+    """补全元素缺的字段；老配置的 gradient 是「c1,c2」字符串，在这里换成新结构"""
+    if not isinstance(el, dict):
+        el = {}
+    base = DEFAULT[name]
+    g = el.get("gradient")
+    if isinstance(g, str):
+        cs = [x.strip() for x in g.split(",") if x.strip()]
+        col = el.get("color") or base.get("color", "#FFFFFF")
+        el["gradient"] = {"on": len(cs) > 1, "top": cs[0] if cs else col,
+                          "bottom": cs[1] if len(cs) > 1 else (cs[0] if cs else col)}
+    el.setdefault("text", base.get("text", ""))
+    for sub in ("gradient", "box", "shadow"):
+        cur = el.get(sub) if isinstance(el.get(sub), dict) else {}
+        merged = dict(base.get(sub) or {})
+        merged.update(cur)
+        el[sub] = merged
+    pos = el.get("pos") if isinstance(el.get("pos"), dict) else {}
+    el["pos"] = {"x": float(pos.get("x", base["pos"]["x"])),
+                 "y": float(pos.get("y", base["pos"]["y"]))}
+    for k, v in base.items():
+        if k in ("text", "gradient", "box", "shadow", "pos"):
+            continue
+        if el.get(k) is None:
+            el[k] = v
+    if name == "badge":
+        el.setdefault("on", True)
+        if el.get("bg") and not el["box"].get("color"):
+            el["box"]["color"] = el["bg"]
+    return el
+
+
+def _norm_conf(c):
+    """老配置逐层补默认：外层按元素合并，元素内按 gradient/box/shadow/pos 合并"""
     d = json.loads(json.dumps(DEFAULT))
+    for k, v in (c or {}).items():
+        if isinstance(v, dict) and isinstance(d.get(k), dict):
+            d[k] = {**d[k], **v}
+        elif k in d:
+            d[k] = v
+    for name in ("title", "subtitle", "badge"):
+        d[name] = _norm_el(name, d[name])
+    return d
+
+
+def load_conf():
+    saved = {}
     if os.path.exists(CONF):
         try:
             with open(CONF, encoding="utf-8") as f:
                 saved = json.load(f)
         except Exception:
             saved = {}
-        for k, v in saved.items():
-            if isinstance(v, dict) and isinstance(d.get(k), dict):
-                d[k].update(v)
-            else:
-                d[k] = v
-    return d
+    return _norm_conf(saved)
 
 
 def save_conf(c):
@@ -123,34 +182,50 @@ def _linear_grad(size, c1, c2):
 
 
 def text_block(lines, family, size, line_gap, color, stroke=0, stroke_color="#000000",
-               gradient="", shadow=None):
-    """把多行文字渲成一张 RGBA 图（描边实色，填充可渐变，可带软阴影）
+               gradient=None, shadow=None, box=None):
+    """多行文字 → RGBA 图层：底板 → 阴影 → 描边 → 填充（填充可渐变）。
 
-    返回 (图, pad)：pad 是图内四周为描边/阴影预留的透明边距。
-    摆放时用「内容左上角」对齐，即 (x - pad, y - pad)。
+    返回 (图, pad, 内容宽, 内容高)。pad 是四周为描边/阴影/底板预留的透明边距，
+    摆放时按「内容中心」对齐：(cx - 图宽/2, cy - 图高/2)。
     """
     font = load_font(family, size)
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     lh = int(size * float(line_gap))
     widths = [probe.textlength(ln, font=font) for ln in lines]
+    cw = int(max(widths) if widths else size)
+    ch = lh * len(lines)
 
     sh = shadow or {}
     sh_alpha = float(sh.get("alpha", 0) or 0)
     sh_on = bool(sh.get("on")) and sh_alpha > 0
     blur = float(sh.get("blur", 0) or 0) if sh_on else 0.0
     dist = float(sh.get("distance", 0) or 0) if sh_on else 0.0
-    ang = math.radians(float(sh.get("angle", 90) or 90))
+    ang = math.radians(float(sh.get("angle", 90) or 90))   # 0°向右、90°向下
     dx, dy = dist * math.cos(ang), dist * math.sin(ang)
     # 阴影可能溢出文字块，四周留够空间，否则模糊边缘会被裁掉
     sp = int(blur * 3 + abs(dx) + abs(dy) + 8) if sh_on else 0
 
-    pad = int(stroke) + 6 + sp
-    bw = int(max(widths) if widths else size) + pad * 2
-    bh = lh * len(lines) + pad * 2
+    bx = box or {}
+    box_on = bool(bx.get("on")) and float(bx.get("alpha", 1) or 0) > 0
+    bpx = int(bx.get("pad_x", 0) or 0) if box_on else 0
+    bpy = int(bx.get("pad_y", 0) or 0) if box_on else 0
 
+    pad = max(int(stroke) + 6, bpx + 2, bpy + 2) + sp
+    bw, bh = cw + pad * 2, ch + pad * 2
     out = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
 
-    # 1. 阴影：文字（含描边）→ 遮罩 → 高斯模糊 → 按角度偏移
+    # 1. 底板：颜色 + 透明度 + 圆角（负数 = 胶囊）
+    if box_on:
+        r = int(bx.get("radius", 0) or 0)
+        if r < 0:
+            r = (ch + bpy * 2) // 2
+        bc = hex_rgba(bx.get("color", "#000000"))
+        bc = bc[:3] + (int(255 * float(bx.get("alpha", 1))),)
+        ImageDraw.Draw(out).rounded_rectangle(
+            [pad - bpx, pad - bpy, pad + cw + bpx, pad + ch + bpy],
+            radius=r, fill=bc)
+
+    # 2. 阴影：文字（含描边）→ 遮罩 → 高斯模糊 → 按角度偏移
     if sh_on:
         mask = Image.new("L", (bw, bh), 0)
         dm = ImageDraw.Draw(mask)
@@ -164,10 +239,10 @@ def text_block(lines, family, size, line_gap, color, stroke=0, stroke_color="#00
         sh_layer.putalpha(mask)
         big = Image.new("RGBA", (bw + 2 * sp, bh + 2 * sp), (0, 0, 0, 0))
         big.paste(sh_layer, (sp, sp))
-        x0, y0 = sp + int(round(dx)), sp + int(round(dy))
+        x0, y0 = sp - int(round(dx)), sp - int(round(dy))
         out = Image.alpha_composite(out, big.crop((x0, y0, x0 + bw, y0 + bh)))
 
-    # 2. 描边实色
+    # 3. 描边实色
     if stroke > 0:
         d = ImageDraw.Draw(out)
         sc = hex_rgba(stroke_color)
@@ -175,70 +250,97 @@ def text_block(lines, family, size, line_gap, color, stroke=0, stroke_color="#00
             d.text((pad, pad + i * lh), ln, font=font, fill=sc,
                    stroke_width=int(stroke), stroke_fill=sc)
 
-    # 3. 填充（纯色或渐变）
+    # 4. 填充（纯色或渐变）
     fill_mask = Image.new("L", (bw, bh), 0)
     dm = ImageDraw.Draw(fill_mask)
     for i, ln in enumerate(lines):
         dm.text((pad, pad + i * lh), ln, font=font, fill=255)
 
-    if gradient and "," in gradient:
-        c1, c2 = [c.strip() for c in gradient.split(",", 1)]
-        fill_img = _linear_grad((bw, bh), c1, c2).convert("RGBA")
+    grad = gradient or {}
+    if isinstance(grad, dict) and grad.get("on"):
+        fill_img = _linear_grad((bw, bh), grad.get("top", "#FFFFFF"),
+                                grad.get("bottom", "#FFB020")).convert("RGBA")
     else:
         fill_img = Image.new("RGBA", (bw, bh), hex_rgba(color))
 
     fill_layer = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
     fill_layer.paste(fill_img, (0, 0), fill_mask)
-    return Image.alpha_composite(out, fill_layer), pad
+    return Image.alpha_composite(out, fill_layer), pad, cw, ch
 
 
 # ---------- 版式 ----------
 
-def tpl_left_bottom(canvas, conf):
-    m = int(conf.get("margin", 72))
-    w, h = canvas.size
-    d = ImageDraw.Draw(canvas)
-
-    # 副标题先定在底部
-    sub = conf["subtitle"]
-    sub_lines = [ln for ln in sub["text"].split("\n") if ln.strip()]
-    sub_img = sub_pad = None
-    if sub_lines:
-        sub_img, sub_pad = text_block(sub_lines, sub.get("family", "微软雅黑"), sub["size"], 1.2,
-                                      sub.get("color", "#fff"), sub.get("stroke", 0),
-                                      sub.get("stroke_color", "#000"), shadow=sub.get("shadow"))
-    sub_h = (sub_img.height - sub_pad * 2) if sub_img else 0
-    sub_edge = int(sub.get("stroke", 0)) + 6          # 和旧版一样，描边外再留一点白
-    sub_y = h - m - sub_edge - sub_h
-
-    # 主标题贴着副标题往上排
-    t = conf["title"]
-    title_img, title_pad = text_block([ln for ln in t["text"].split("\n")],
-                                      t.get("family", "阿里巴巴普惠体"),
-                                      t["size"], t.get("line_gap", 1.14), t.get("color", "#fff"),
-                                      t.get("stroke", 0), t.get("stroke_color", "#000"),
-                                      t.get("gradient", ""), shadow=t.get("shadow"))
-    title_h = title_img.height - title_pad * 2
-    title_y = sub_y - 34 - title_h
-    canvas.alpha_composite(title_img, (m - title_pad, title_y - title_pad))
-    if sub_img:
-        canvas.alpha_composite(sub_img, (m - sub_pad, sub_y - sub_pad))
-
-    # 角标
-    b = conf.get("badge") or {}
-    if b.get("on") and b.get("text"):
-        f = load_font(b.get("family", "微软雅黑"), b["size"], bold=True)
-        tw = d.textlength(b["text"], font=f)
-        pad_x, pad_y = int(b["size"] * 0.72), int(b["size"] * 0.40)
-        x0, y0 = m, m + 24
-        d.rounded_rectangle([x0, y0, x0 + tw + pad_x * 2, y0 + b["size"] + pad_y * 2],
-                            radius=int((b["size"] + pad_y * 2) / 2),
-                            fill=hex_rgba(b.get("bg", "#FFC24B")))
-        d.text((x0 + pad_x, y0 + pad_y - 2), b["text"], font=f, fill=hex_rgba(b.get("color", "#111")))
-    return canvas
+def element_of(conf, name):
+    """取一个要绘制的元素；空文字 = 不画，角标另有 on 开关"""
+    el = conf.get(name)
+    if not isinstance(el, dict):
+        return None
+    if name == "badge" and not el.get("on"):
+        return None
+    if not (el.get("text") or "").strip():
+        return None
+    return el
 
 
-TEMPLATES = {"left_bottom": tpl_left_bottom}
+def element_layer(el):
+    """元素 → (图层, 内容框)。内容框是画布像素坐标，x/y 是图层左上角"""
+    lines = [ln for ln in (el.get("text") or "").split("\n") if ln.strip()]
+    if not lines:
+        return None, None
+    img, pad, cw, ch = text_block(lines, el.get("family", "微软雅黑"),
+                                  int(el.get("size") or 48), el.get("line_gap", 1.2),
+                                  el.get("color", "#FFFFFF"), int(el.get("stroke") or 0),
+                                  el.get("stroke_color", "#000000"),
+                                  el.get("gradient"), el.get("shadow"), el.get("box"))
+    pos = el.get("pos") or {}
+    cx = float(pos.get("x", 50)) / 100.0 * W
+    cy = float(pos.get("y", 50)) / 100.0 * H
+    box = {"x": int(round(cx - img.width / 2.0)),
+           "y": int(round(cy - img.height / 2.0)),
+           "w": img.width, "h": img.height, "cx": cx, "cy": cy, "cw": cw, "ch": ch}
+    return img, box
+
+
+def render_conf(conf=None):
+    c = _norm_conf(conf or load_conf())
+    if not c.get("image"):
+        raise ValueError("还没选封面图")
+    path = resolve_source(c["image"], c.get("src_ts", 0.3))
+
+    img = fit_image(path, W, H, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
+    canvas = img.convert("RGBA")
+    s = c.get("scrim") or {}
+    if s.get("on", True):
+        canvas = apply_scrim(canvas.convert("RGB"), s.get("alpha", 0.72),
+                             s.get("start", 0.40)).convert("RGBA")
+
+    for name in ("title", "subtitle", "badge"):
+        el = element_of(c, name)
+        if not el:
+            continue
+        layer, box = element_layer(el)
+        if layer is not None:       # paste 支持负坐标，出界的部分自动裁掉
+            canvas.paste(layer, (box["x"], box["y"]), layer)
+    return canvas.convert("RGB")
+
+
+def element_boxes(conf=None):
+    """预览上拖拽用的内容框（画布像素），和渲染用同一套文字测量"""
+    c = _norm_conf(conf or load_conf())
+    out = {}
+    for name in ("title", "subtitle", "badge"):
+        el = element_of(c, name)
+        if not el:
+            continue
+        layer, box = element_layer(el)
+        if layer is not None:
+            out[name] = {"x": int(round(box["cx"] - box["cw"] / 2.0)),
+                         "y": int(round(box["cy"] - box["ch"] / 2.0)),
+                         "w": box["cw"], "h": box["ch"]}
+    return out
+
+
+TEMPLATES = {"free": render_conf}
 
 def resolve_source(name, ts_frac=0.3):
     """素材可以是图片，也可以是视频——视频按时间比例抽一帧当封面底图"""
@@ -270,21 +372,6 @@ def resolve_source(name, ts_frac=0.3):
         raise ValueError("从视频里抽帧失败：%s" % m["name"])
     return out
 
-
-def render_conf(conf=None):
-    c = conf or load_conf()
-    if not c.get("image"):
-        raise ValueError("还没选封面图")
-    path = resolve_source(c["image"], c.get("src_ts", 0.3))
-
-    img = fit_image(path, W, H, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
-    canvas = img.convert("RGBA")
-    s = c.get("scrim") or {}
-    if s.get("on", True):
-        canvas = apply_scrim(canvas.convert("RGB"), s.get("alpha", 0.72),
-                             s.get("start", 0.40)).convert("RGBA")
-    tpl = TEMPLATES.get(c.get("template", "left_bottom"), tpl_left_bottom)
-    return tpl(canvas, c).convert("RGB")
 
 
 if __name__ == "__main__":

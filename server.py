@@ -1544,6 +1544,17 @@ class H(BaseHTTPRequestHandler):
             self._json({"ok": True, "conf": cur})
             return
 
+        if p == "/api/cover/boxes":
+            import cover
+            conf = body.get("conf") or cover.load_conf()
+            try:
+                boxes = cover.element_boxes(conf)
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+                return
+            self._json({"ok": True, "boxes": boxes, "w": cover.W, "h": cover.H})
+            return
+
         if p == "/api/cover/preview" or p == "/api/cover/export":
             import io
             import cover
