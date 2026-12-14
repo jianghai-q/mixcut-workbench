@@ -408,6 +408,34 @@ def make_thumb(image, out_path, w=0, h=0):
 CLIP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clips")
 
 
+def strip(src, dur, out_dir, n=14, h=180, vw=100):
+    """整条素材均匀抽 n 帧拼成一条横带，供「修剪」弹窗选入出点。
+
+    返回 (文件名, 每帧对应时间)；失败返回 (None, [])。
+    每帧裁成 vw×h 的同一格，前端按百分比摆放手柄即可对上时间。
+    """
+    n = max(4, min(40, int(n)))
+    dur = float(dur or 0)
+    if dur <= 0.2:
+        return None, []
+    try:
+        tag = "%s_%d_%d_%d" % (_key(src), n, h, int(dur * 10))
+    except OSError:
+        return None, []
+    os.makedirs(out_dir, exist_ok=True)
+    name = "strip_%s.jpg" % tag
+    fp = os.path.join(out_dir, name)
+    if not os.path.exists(fp) or os.path.getsize(fp) < 500:
+        fps = n / dur
+        vf = ("fps=%.6f,scale=%d:%d:force_original_aspect_ratio=increase,"
+              "crop=%d:%d,tile=%dx1" % (fps, vw, h, vw, h, n))
+        r = _run([FFMPEG, "-i", src, "-vf", vf, "-frames:v", "1",
+                  "-q:v", "4", "-y", fp], timeout=120)
+        if r.returncode != 0 or not os.path.exists(fp) or os.path.getsize(fp) < 500:
+            return None, []
+    return name, [round((i + 0.5) / n * dur, 2) for i in range(n)]
+
+
 def make_clip(src, t_in, t_out, out_path, width=540):
     """截一小段转成浏览器能播的 mp4，用于复检画面
 

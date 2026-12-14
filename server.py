@@ -18,7 +18,7 @@ import media
 import store
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DOC = SENT = AUDIO = SHEETS = CLIPS = OUT = SHOTS = SCAN_FILE = DESC_FILE = ""
+DOC = SENT = AUDIO = SHEETS = CLIPS = OUT = SHOTS = SCAN_FILE = DESC_FILE = STRIPS = ""
 BGM = os.path.join(BASE, "bgm")
 SAMPLE_BG = SAMPLE_META = ""
 PORT = 8780
@@ -26,7 +26,7 @@ PORT = 8780
 
 def reload_paths():
     """切库/切项目后重新绑定所有数据路径。"""
-    global DOC, SENT, AUDIO, SHEETS, CLIPS, OUT, SHOTS, SCAN_FILE, SAMPLE_BG, SAMPLE_META, DESC_FILE
+    global DOC, SENT, AUDIO, SHEETS, CLIPS, OUT, SHOTS, SCAN_FILE, SAMPLE_BG, SAMPLE_META, DESC_FILE, STRIPS
     lib = store.cur_library()
     proj = store.cur_project()
     if not proj:
@@ -38,11 +38,12 @@ def reload_paths():
     CLIPS = store.proj_file(proj["id"], "clips")
     OUT = store.proj_file(proj["id"], "out")
     SHEETS = store.lib_file(lib["id"], "sheets")
+    STRIPS = store.lib_file(lib["id"], "strips")
     SCAN_FILE = store.lib_file(lib["id"], "scan_result.json")
     DESC_FILE = store.lib_file(lib["id"], "media_index.json")
     SAMPLE_BG = os.path.join(OUT, "_sample_bg.jpg")
     SAMPLE_META = os.path.join(OUT, "_sample.json")
-    for d in (AUDIO, CLIPS, OUT, SHEETS):
+    for d in (AUDIO, CLIPS, OUT, SHEETS, STRIPS):
         os.makedirs(d, exist_ok=True)
     import cover as _cover      # 封面：素材跟库、配置与成品跟项目
     _cover.configure(SCAN_FILE, OUT, store.proj_file(proj["id"], "cover_config.json"))
@@ -873,6 +874,37 @@ class H(BaseHTTPRequestHandler):
                     self._send(200, f.read(), "image/jpeg")
             else:
                 self._json({"error": "not found"}, 404)
+        elif p == "/api/media/strip":
+            qs = parse_qs(urlparse(self.path).query)
+            mid = (qs.get("id") or [""])[0]
+            try:
+                n = int((qs.get("n") or ["14"])[0])
+            except ValueError:
+                n = 14
+            m = media_map().get(mid)
+            if not m or m.get("kind") != "video":
+                self._json({"ok": False, "msg": "只有视频素材能修剪"}, 400)
+                return
+            name, times = media.strip(m["path"], m.get("dur") or 0, STRIPS, n)
+            if not name:
+                self._json({"ok": False, "msg": "抽帧失败，素材可能损坏"}, 500)
+                return
+            self._json({"ok": True, "url": "/strips/" + name, "times": times,
+                        "n": len(times), "dur": m.get("dur") or 0,
+                        "w": m.get("w"), "h": m.get("h")})
+        elif p.startswith("/strips/"):
+            fp = os.path.join(STRIPS, os.path.basename(p))
+            if os.path.exists(fp):
+                with open(fp, "rb") as f:
+                    self._send(200, f.read(), "image/jpeg")
+            else:
+                self._json({"error": "not found"}, 404)
+        elif p.startswith("/media/"):
+            m = media_map().get(p[len("/media/"):].strip("/"))
+            if not m or m.get("kind") != "video" or not os.path.exists(m["path"]):
+                self._json({"error": "素材不可预览"}, 404)
+                return
+            self._audio(m["path"], "video/mp4")
         elif p.startswith("/clips/"):
             fp = os.path.join(CLIPS, os.path.basename(p))
             if os.path.exists(fp):

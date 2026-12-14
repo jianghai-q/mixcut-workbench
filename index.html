@@ -544,6 +544,48 @@ audio{flex:1;min-width:220px;height:34px}
   display:none;align-items:center;justify-content:center;z-index:60;cursor:zoom-out;
 }
 
+/* 修剪弹窗：播放器 + 帧带选入出点 */
+#trimMask{
+  position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:64;
+  display:none;align-items:center;justify-content:center;
+}
+#trimMask.on{display:flex}
+.trim-box{
+  background:#fff;border-radius:14px;padding:14px 16px;width:min(780px,94vw);
+  max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;
+}
+.trim-head{display:flex;align-items:center;gap:10px}
+.trim-head .t{font-size:14px;font-weight:600}
+.trim-head .n{
+  flex:1;font-size:12px;color:var(--muted);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;
+}
+#trimVideo{width:100%;max-height:52vh;border-radius:8px;background:#0b1220}
+.tstrip{
+  position:relative;height:66px;border-radius:6px;overflow:hidden;
+  background:#0f172a;user-select:none;touch-action:none;
+}
+.tstrip img{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;opacity:.95}
+.tstrip .tcov{position:absolute;top:0;bottom:0;background:rgba(2,6,23,.62);pointer-events:none}
+.tstrip .tsel{
+  position:absolute;top:0;bottom:0;background:rgba(99,102,241,.18);
+  border-top:2px solid #6366f1;border-bottom:2px solid #6366f1;pointer-events:none;
+}
+.tstrip .th{position:absolute;top:0;bottom:0;width:12px;margin-left:-6px;cursor:ew-resize;z-index:2}
+.tstrip .th::before{
+  content:"";position:absolute;left:4px;top:0;bottom:0;width:4px;
+  background:#6366f1;border-radius:3px;box-shadow:0 0 0 1px rgba(255,255,255,.55);
+}
+.tstrip .th::after{
+  content:"";position:absolute;left:5px;top:50%;width:2px;height:16px;
+  margin-top:-8px;background:#fff;border-radius:1px;
+}
+.tstrip .tline{position:absolute;top:0;bottom:0;width:2px;background:#fff;opacity:.85;pointer-events:none;z-index:3}
+.tfoot{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.tfoot b{color:var(--text);font-variant-numeric:tabular-nums}
+.tfoot .grow{flex:1}
+.tfoot .short{color:var(--red);font-weight:600}
+
 /* ---------- 滚动条：跟着这套配色走 ---------- */
 *::-webkit-scrollbar{width:10px;height:10px}
 *::-webkit-scrollbar-track{background:transparent}
@@ -898,6 +940,37 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
 <div class="mask" id="clipMask" style="display:none">
   <video id="clipVideo" controls style="max-width:min(720px,80vw);max-height:80vh;border-radius:10px;background:#000"></video>
+</div>
+
+<div id="trimMask">
+  <div class="trim-box">
+    <div class="trim-head">
+      <span class="t">修剪素材</span>
+      <span class="n" id="trimName"></span>
+      <button class="sbtn" id="trimClose">关闭</button>
+    </div>
+    <video id="trimVideo" controls playsinline preload="metadata"></video>
+    <div class="tstrip" id="trimStrip">
+      <img id="trimStripImg" alt="">
+      <div class="tcov" id="trimCovL"></div>
+      <div class="tcov" id="trimCovR"></div>
+      <div class="tsel" id="trimSel"></div>
+      <div class="tline" id="trimLine"></div>
+      <div class="th" id="trimInH" data-h="in"></div>
+      <div class="th" id="trimOutH" data-h="out"></div>
+    </div>
+    <div class="tfoot">
+      <span>入点 <b id="trimInV">0.0</b> 秒</span>
+      <span>出点 <b id="trimOutV">0.0</b> 秒</span>
+      <span>选中 <b id="trimSelV">0.0</b> 秒</span>
+      <span id="trimNeed"></span>
+      <span class="grow"></span>
+      <button class="sbtn" id="trimSetIn">当前画面为入点</button>
+      <button class="sbtn" id="trimSetOut">当前画面为出点</button>
+      <button class="sbtn" id="trimPlaySel">播放选中</button>
+      <button class="gen" id="trimApply">用这一段</button>
+    </div>
+  </div>
 </div>
 
 <div class="mask" id="zoomMask" style="display:none">
@@ -1624,6 +1697,7 @@ function shotDetail(s, items, problems) {
           <span class="mtag">更换 ›</span>
         </button>
         ${m ? `<label style="margin-top:5px">${m.w}×${m.h} ${m.h > m.w ? "竖屏" : "横屏"} · ${isImg ? "图片素材" : `素材共 ${m.dur.toFixed(1)} 秒`}</label>` : ""}
+        ${m && m.kind === "video" ? `<button class="sbtn" id="trimBtn" style="width:100%;margin-top:6px">修剪片段 · 看画面选起止</button>` : ""}
       </div>
       ${isImg ? `<div class="sd-field">
         <label>停留时长</label>
@@ -1712,6 +1786,7 @@ document.getElementById("shotMain").addEventListener("click", async (ev) => {
     return;
   }
   if (ev.target.closest("#pickBtn")) { openPicker(); return; }
+  if (ev.target.closest("#trimBtn")) { openTrim(); return; }
   const pp = ev.target.closest("[data-plan-parts]");
   if (pp) {
     const s = (shotData.items || []).find(x => x.n === curShot);
@@ -1755,6 +1830,148 @@ document.getElementById("shotMain").addEventListener("change", (ev) => {
   if (!el.dataset.f) return;
   const numeric = el.dataset.f === "src_in" || el.dataset.f === "src_out";
   patchShot(+el.dataset.n, { [el.dataset.f]: numeric ? parseFloat(el.value || 0) : el.value });
+});
+
+/* ---------- 修剪素材：播放器 + 帧带选点 ---------- */
+let trim = null, thDrag = null;
+
+function openTrim() {
+  const s = (shotData.items || []).find(x => x.n === curShot);
+  if (!s || !s.media) return;
+  const m = shotMediaInfo(s.media);
+  if (!m || m.kind !== "video") { alert("图片素材不需要修剪"); return; }
+  const need = +s.dur || 0;
+  const tin = Math.max(0, +(s.src_in || 0));
+  trim = { s, m, need, tin, tout: Math.max(tin + 0.1, +(s.src_out || (tin + need))),
+           dur: +m.dur || 0, loop: false };
+  if (trim.dur && trim.tout > trim.dur) trim.tout = trim.dur;
+  document.getElementById("trimMask").classList.add("on");
+  document.getElementById("trimName").textContent = m.name;
+  document.getElementById("trimNeed").textContent = `这段需要 ${need.toFixed(2)} 秒`;
+  const v = document.getElementById("trimVideo");
+  v.src = "/media/" + encodeURIComponent(m.id);
+  v.onerror = () => {
+    document.getElementById("trimName").textContent = m.name + " · 浏览器解不了这条编码，可用下方帧带选点";
+  };
+  const img = document.getElementById("trimStripImg");
+  img.removeAttribute("src");
+  paintTrim();
+  fetch(`/api/media/strip?id=${encodeURIComponent(m.id)}&n=14`, { cache: "no-store" })
+    .then(r => r.json()).then(d => {
+      if (!trim || !d.ok) return;
+      trim.dur = +d.dur || trim.dur;
+      img.src = d.url;
+      paintTrim();
+    }).catch(() => {});
+  setTimeout(() => { try { v.currentTime = trim.tin; } catch (e) {} }, 80);
+}
+
+function trimPct(t) {
+  const d = (trim && trim.dur) || 1;
+  return Math.max(0, Math.min(100, t / d * 100));
+}
+
+function paintTrim() {
+  if (!trim) return;
+  const a = trimPct(trim.tin), b = trimPct(trim.tout);
+  document.getElementById("trimInH").style.left = a + "%";
+  document.getElementById("trimOutH").style.left = b + "%";
+  const sel = document.getElementById("trimSel");
+  sel.style.left = a + "%";
+  sel.style.width = Math.max(0, b - a) + "%";
+  const l = document.getElementById("trimCovL");
+  l.style.left = "0"; l.style.width = a + "%";
+  const r = document.getElementById("trimCovR");
+  r.style.left = b + "%"; r.style.right = "0";
+  document.getElementById("trimInV").textContent = trim.tin.toFixed(2);
+  document.getElementById("trimOutV").textContent = trim.tout.toFixed(2);
+  const len = Math.max(0, trim.tout - trim.tin);
+  const b2 = document.getElementById("trimSelV");
+  b2.textContent = len.toFixed(2);
+  b2.className = len + 0.01 < trim.need ? "short" : "";
+}
+
+function trimTimeAt(ev) {
+  const r = document.getElementById("trimStrip").getBoundingClientRect();
+  const p = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+  return p * (trim.dur || 0);
+}
+
+function closeTrim() {
+  const v = document.getElementById("trimVideo");
+  try { v.pause(); } catch (e) {}
+  v.removeAttribute("src");
+  try { v.load(); } catch (e) {}
+  document.getElementById("trimMask").classList.remove("on");
+  document.getElementById("trimStripImg").removeAttribute("src");
+  trim = null; thDrag = null;
+}
+
+document.getElementById("trimVideo").addEventListener("timeupdate", () => {
+  if (!trim) return;
+  const v = document.getElementById("trimVideo");
+  document.getElementById("trimLine").style.left = trimPct(v.currentTime) + "%";
+  if (trim.loop && v.currentTime >= trim.tout - 0.03) v.currentTime = trim.tin;
+});
+document.getElementById("trimVideo").addEventListener("pause", () => {
+  if (trim) trim.loop = false;
+});
+
+document.getElementById("trimStrip").addEventListener("pointerdown", (ev) => {
+  if (!trim) return;
+  const h = ev.target.closest("[data-h]");
+  if (h) {
+    thDrag = h.dataset.h;
+    try { h.setPointerCapture(ev.pointerId); } catch (e) {}
+    ev.preventDefault();
+    return;
+  }
+  const v = document.getElementById("trimVideo");
+  v.currentTime = Math.max(0, Math.min(trim.dur, trimTimeAt(ev)));
+});
+document.getElementById("trimStrip").addEventListener("pointermove", (ev) => {
+  if (!trim || !thDrag) return;
+  const t = trimTimeAt(ev);
+  if (thDrag === "in") trim.tin = Math.max(0, Math.min(t, trim.tout - 0.1));
+  else trim.tout = Math.min(trim.dur || t, Math.max(t, trim.tin + 0.1));
+  paintTrim();
+});
+["pointerup", "pointercancel"].forEach(t =>
+  document.getElementById("trimStrip").addEventListener(t, () => { thDrag = null; }));
+
+document.getElementById("trimSetIn").addEventListener("click", () => {
+  if (!trim) return;
+  const v = document.getElementById("trimVideo");
+  trim.tin = Math.max(0, Math.min(v.currentTime, trim.tout - 0.1));
+  paintTrim();
+});
+document.getElementById("trimSetOut").addEventListener("click", () => {
+  if (!trim) return;
+  const v = document.getElementById("trimVideo");
+  trim.tout = Math.min(trim.dur || v.currentTime, Math.max(v.currentTime, trim.tin + 0.1));
+  paintTrim();
+});
+document.getElementById("trimPlaySel").addEventListener("click", () => {
+  if (!trim) return;
+  const v = document.getElementById("trimVideo");
+  trim.loop = true;
+  v.currentTime = trim.tin;
+  v.play();
+});
+document.getElementById("trimApply").addEventListener("click", async () => {
+  if (!trim) return;
+  const n = trim.s.n, tin = +trim.tin.toFixed(2), tout = +trim.tout.toFixed(2);
+  const short = tout - tin + 0.01 < trim.need;
+  if (short && !confirm(`选中 ${(tout - tin).toFixed(2)} 秒，不足这段需要的 ${trim.need.toFixed(2)} 秒。\n仍然应用？成片会从入点往后取 ${trim.need.toFixed(2)} 秒。`)) return;
+  closeTrim();
+  await patchShot(n, { src_in: tin, src_out: tout });
+});
+document.getElementById("trimClose").addEventListener("click", closeTrim);
+document.getElementById("trimMask").addEventListener("click", (ev) => {
+  if (ev.target.id === "trimMask") closeTrim();
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && trim) closeTrim();
 });
 
 /* ---------- 素材选择器 ---------- */
