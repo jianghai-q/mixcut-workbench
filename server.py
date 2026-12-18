@@ -11,7 +11,7 @@ import threading
 import time
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import edge_tts
 import media
@@ -888,7 +888,7 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(f.read())
 
     def do_GET(self):
-        p = self.path.split("?")[0]
+        p = unquote(self.path.split("?")[0])   # 中文文件名等要解码后再匹配路由
         if p in ("/", "/index.html"):
             with open(os.path.join(BASE, "index.html"), encoding="utf-8") as f:
                 self._send(200, f.read(), "text/html; charset=utf-8")
@@ -1129,7 +1129,7 @@ class H(BaseHTTPRequestHandler):
                     "dur": dur, "name": name})
 
     def do_POST(self):
-        p = self.path.split("?")[0]
+        p = unquote(self.path.split("?")[0])   # 中文文件名等要解码后再匹配路由
         n = int(self.headers.get("Content-Length") or 0)
         if p == "/api/audio/upload":
             self._upload_audio(n)      # 二进制体，不能先按 JSON 读
@@ -1339,6 +1339,20 @@ class H(BaseHTTPRequestHandler):
                     if first:
                         first["sub_parts"] = 1
                 focus = sub_start(n)
+            elif action == "sub_break":
+                first = by_n.get(sub_start(n))
+                if not first:
+                    self._json({"ok": False, "msg": "找不到句子 %d" % n}, 404)
+                    return
+                # 拆开整条合并字幕：组内相邻合并标记全部清零
+                unit = [first]
+                nxt = first["n"] + 1
+                while nxt in by_n and unit[-1].get("sub_join_next"):
+                    unit.append(by_n[nxt])
+                    nxt += 1
+                for it in unit[:-1]:
+                    it["sub_join_next"] = False
+                focus = first["n"]
             else:
                 self._json({"ok": False, "msg": "未知操作"}, 400)
                 return
@@ -1675,7 +1689,8 @@ class H(BaseHTTPRequestHandler):
             return
 
         if p == "/api/cover/image":
-            import io
+            # 单独导出一张 PNG 存到项目的 out 目录并返回路径、链接。
+            # 不用浏览器 download：WorkBuddy 内嵌预览的 iframe 沙箱会静默拦掉下载。
             import cover
             conf = body.get("conf") or cover.load_conf()
             try:
@@ -1683,9 +1698,11 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json({"ok": False, "msg": str(e)}, 400)
                 return
-            buf = io.BytesIO()
-            img.save(buf, "PNG")
-            self._send(200, buf.getvalue(), "image/png")
+            os.makedirs(OUT, exist_ok=True)
+            name = "封面_%s.png" % datetime.now().strftime("%Y%m%d_%H%M%S")
+            fp = os.path.join(OUT, name)
+            img.save(fp)
+            self._json({"ok": True, "url": "/out/" + name, "path": fp, "name": name})
             return
 
         if p == "/api/cover/preview" or p == "/api/cover/export":

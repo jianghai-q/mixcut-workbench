@@ -539,33 +539,6 @@ audio{flex:1;min-width:220px;height:34px}
   font-size:11.5px;color:var(--accent);cursor:pointer;
 }
 
-document.getElementById("coverDownload").addEventListener("click", async () => {
-  const stat = document.getElementById("coverStat");
-  try {
-    const r = await fetch("/api/cover/image", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conf: collectCover() })
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      stat.innerHTML = `<span class="warn">${esc(e.msg || "导出失败")}</span>`;
-      return;
-    }
-    const blob = await r.blob();
-    const u = URL.createObjectURL(blob);
-    const d = new Date(), p2 = n => String(n).padStart(2, "0");
-    const a = document.createElement("a");
-    a.href = u;
-    a.download = `封面_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(u), 3000);
-    stat.textContent = "已导出 1080×1920 PNG，请到浏览器下载目录查看";
-  } catch (e) {
-    stat.innerHTML = `<span class="warn">${esc("导出失败：" + e.message)}</span>`;
-  }
-});
 
 /* 封面素材选择器 */
 #cpicker{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:60}
@@ -1674,11 +1647,18 @@ function renderShots(j) {
     const ents = s.sents || [s.n];
     const pTag = s.parts > 1 ? ` · ${s.part}/${s.parts}` : "";
     const gTag = ents.length > 1 ? ` · ${ents[0]}–${ents[ents.length - 1]} 句` : "";
+    // 字幕划分：合并成一条 / 拆成多条，直接在分镜表每行看得到
+    let subTag = "";
+    if (s.sub) {
+      const ss = s.sub.sents || [];
+      if (ss.length > 1) subTag += ` · 字幕 ${ss[0]}–${ss[ss.length - 1]} 句`;
+      if (s.sub.parts > 1) subTag += ` · 字幕拆 ${s.sub.parts} 条`;
+    }
     return `<div class="sn-row${bad ? " bad" : ""}${s.black ? " black" : ""}${s.n === curShot ? " on" : ""}" data-shot="${s.n}">
       <span class="sn-n">${s.n}</span>
       <div class="sn-body">
         <div class="sn-text">${esc(s.text)}</div>
-        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag} · ${esc(tail)}</div>
+        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag}${subTag} · ${esc(tail)}</div>
       </div>
       <i class="sn-dot"></i>
     </div>`;
@@ -1732,7 +1712,8 @@ function shotDetail(s, items, problems) {
     subField = `<div class="sd-field">
         <label>字幕划分 · 第 ${suRange} 句${suSents.length > 1 ? "（合并）" : ""}</label>
         <div class="plan-parts">${subBtns}</div>
-        <button class="sbtn plan-join${su.join_next ? " on" : ""}" data-sub-join="${su.last}"${subCanJoin ? "" : " disabled"}>${su.join_next ? "已与下一段字幕合并 · 点击取消" : "与下一段字幕合并"}</button>
+        <button class="sbtn plan-join" data-sub-join="${su.last}"${subCanJoin ? "" : " disabled"}>与下一段字幕合并</button>
+        ${suSents.length > 1 ? `<button class="sbtn plan-join" data-sub-break="${su.first}" style="margin-top:6px">拆开合并（恢复各句独立）</button>` : ""}
         <div class="shint">${subCap < 2 ? "字幕不到 0.8 秒，拆不开" : `每屏字幕最短 0.4 秒，最多 ${subCap} 段`} · 不影响画面</div>
       </div>`;
   }
@@ -1884,6 +1865,8 @@ document.getElementById("shotMain").addEventListener("click", async (ev) => {
   }
   const sj = ev.target.closest("[data-sub-join]");
   if (sj) { planAction("sub_join", +sj.dataset.subJoin); return; }
+  const sb = ev.target.closest("[data-sub-break]");
+  if (sb) { planAction("sub_break", +sb.dataset.subBreak); return; }
   const pl = ev.target.closest("#playClip");
   if (pl) {
     const s = (shotData.items || []).find(x => x.n === curShot);
@@ -3185,6 +3168,24 @@ document.getElementById("coverExport").addEventListener("click", async () => {
       `已保存 · 成片片头会用这张 · <a href="${r.url}" target="_blank" style="color:var(--accent)">查看</a>`;
   } else {
     document.getElementById("coverStat").innerHTML = `<span class="warn">${esc(r.msg)}</span>`;
+  }
+});
+
+document.getElementById("coverDownload").addEventListener("click", async () => {
+  const stat = document.getElementById("coverStat");
+  try {
+    const r = await fetch("/api/cover/image", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conf: collectCover() })
+    }).then(x => x.json());
+    if (!r.ok) {
+      stat.innerHTML = `<span class="warn">${esc(r.msg || "导出失败")}</span>`;
+      return;
+    }
+    stat.innerHTML = `已导出 1080×1920：<span title="${esc(r.path)}" style="cursor:help;text-decoration:underline dotted">${esc(r.name)}</span>`
+      + ` · <a href="${esc(r.url)}" target="_blank" style="color:var(--accent)">打开</a>`;
+  } catch (e) {
+    stat.innerHTML = `<span class="warn">${esc("导出失败：" + e.message)}</span>`;
   }
 });
 
