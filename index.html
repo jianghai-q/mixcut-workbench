@@ -593,6 +593,18 @@ audio{flex:1;min-width:220px;height:34px}
 .tfoot .grow{flex:1}
 .tfoot .short{color:var(--red);font-weight:600}
 
+/* 导出封面结果浮层 */
+.expbox{
+  background:#fff;border-radius:14px;padding:12px 14px;max-width:92vw;max-height:92vh;
+  display:flex;flex-direction:column;gap:9px;align-items:center;cursor:default;
+}
+.expbox img{max-height:72vh;max-width:min(64vw,460px);border-radius:8px;display:block;background:#0b1220}
+.expbar{display:flex;gap:8px;align-items:center;max-width:100%;font-size:12px;color:var(--muted)}
+.exppath{
+  max-width:min(70vw,560px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  cursor:pointer;text-decoration:underline dotted;
+}
+
 /* ---------- 滚动条：跟着这套配色走 ---------- */
 *::-webkit-scrollbar{width:10px;height:10px}
 *::-webkit-scrollbar-track{background:transparent}
@@ -990,6 +1002,17 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
 <div class="mask" id="zoomMask" style="display:none">
   <img id="zoomImg" alt="" style="max-width:min(96vw,1000px);max-height:92vh;border-radius:10px;background:#fff">
+</div>
+
+<div class="mask" id="expMask" style="display:none">
+  <div class="expbox">
+    <img id="expImg" alt="">
+    <div class="expbar">
+      <span class="exppath" id="expPath" title="点击复制完整路径"></span>
+      <button class="sbtn" id="expCopy">复制路径</button>
+      <button class="sbtn" id="expClose">关闭</button>
+    </div>
+  </div>
 </div>
 
 <div class="picker" id="cpicker">
@@ -3144,11 +3167,31 @@ document.getElementById("coverDownload").addEventListener("click", async () => {
       stat.innerHTML = `<span class="warn">${esc(r.msg || "导出失败")}</span>`;
       return;
     }
-    stat.innerHTML = `已导出 1080×1920：<span title="${esc(r.path)}" style="cursor:help;text-decoration:underline dotted">${esc(r.name)}</span>`
-      + ` · <a href="${esc(r.url)}" target="_blank" style="color:var(--accent)">打开</a>`;
+    stat.textContent = `已导出 1080×1920 PNG：${r.name}`;
+    document.getElementById("expImg").src = r.url + "?t=" + Date.now();
+    document.getElementById("expPath").textContent = r.path;
+    document.getElementById("expPath").dataset.path = r.path;
+    document.getElementById("expCopy").textContent = "复制路径";
+    document.getElementById("expMask").style.display = "flex";
   } catch (e) {
     stat.innerHTML = `<span class="warn">${esc("导出失败：" + e.message)}</span>`;
   }
+});
+
+/* 导出结果浮层：点路径或按钮复制完整路径，方便去资源管理器找文件 */
+document.getElementById("expPath").addEventListener("click", async () => {
+  const ok = await copyText(document.getElementById("expPath").dataset.path || "");
+  document.getElementById("expCopy").textContent = ok ? "已复制" : "复制失败，请手动选中";
+});
+document.getElementById("expCopy").addEventListener("click", async () => {
+  const ok = await copyText(document.getElementById("expPath").dataset.path || "");
+  document.getElementById("expCopy").textContent = ok ? "已复制" : "复制失败";
+});
+document.getElementById("expClose").addEventListener("click", () => {
+  document.getElementById("expMask").style.display = "none";
+});
+document.getElementById("expMask").addEventListener("click", (ev) => {
+  if (ev.target.id === "expMask") ev.currentTarget.style.display = "none";
 });
 
 /* 封面素材选择器 */
