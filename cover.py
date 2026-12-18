@@ -51,7 +51,7 @@ def _element(text="", size=48, family="微软雅黑", color="#FFFFFF",
              shadow_on=False, pos=(50, 80)):
     """三个文字元素共用同一套字段：文字、字体、填充、描边、底板、阴影、位置"""
     return {"text": text, "size": size, "family": family, "color": color,
-            "line_gap": 1.2, "stroke": 0, "stroke_color": "#000000",
+            "line_gap": 1.2, "stroke": 0, "stroke_on": False, "stroke_color": "#000000",
             "gradient": dict(GRAD, top=color, bottom=color),
             "box": dict(BOX), "shadow": dict(SHADOW, on=shadow_on),
             "pos": {"x": pos[0], "y": pos[1]}}
@@ -63,7 +63,7 @@ DEFAULT = {
     "focus": {"x": 0.5, "y": 0.45, "zoom": 1.0},
     "title": dict(_element("一套课\n两个月的现金流", 124, "阿里巴巴普惠体",
                            shadow_on=True, pos=(54, 80)),
-                  line_gap=1.14, stroke=10, stroke_color="#0B0B0B",
+                  line_gap=1.14, stroke=10, stroke_on=True, stroke_color="#0B0B0B",
                   gradient={"on": True, "top": "#FFE9A8", "bottom": "#FFB020"},
                   shadow={"on": True, "color": "#000000", "alpha": 0.62,
                           "distance": 18, "angle": 90, "blur": 22}),
@@ -98,10 +98,12 @@ def _norm_el(name, el):
     el["pos"] = {"x": float(pos.get("x", base["pos"]["x"])),
                  "y": float(pos.get("y", base["pos"]["y"]))}
     for k, v in base.items():
-        if k in ("text", "gradient", "box", "shadow", "pos"):
+        if k in ("text", "gradient", "box", "shadow", "pos", "stroke_on"):
             continue
         if el.get(k) is None:
             el[k] = v
+    if el.get("stroke_on") is None:      # 老配置没有开关：有描边宽度就算开
+        el["stroke_on"] = bool(el.get("stroke") or 0)
     if name == "badge":
         el.setdefault("on", True)
         if el.get("bg") and not el["box"].get("color"):
@@ -287,9 +289,10 @@ def element_layer(el):
     lines = [ln for ln in (el.get("text") or "").split("\n") if ln.strip()]
     if not lines:
         return None, None
+    stroke = int(el.get("stroke") or 0) if el.get("stroke_on", True) else 0
     img, pad, cw, ch = text_block(lines, el.get("family", "微软雅黑"),
                                   int(el.get("size") or 48), el.get("line_gap", 1.2),
-                                  el.get("color", "#FFFFFF"), int(el.get("stroke") or 0),
+                                  el.get("color", "#FFFFFF"), stroke,
                                   el.get("stroke_color", "#000000"),
                                   el.get("gradient"), el.get("shadow"), el.get("box"))
     pos = el.get("pos") or {}

@@ -56,6 +56,7 @@ def reload_paths():
     try:
         ensure_media_identity()   # 老数据：文件名索引迁到路径 id
         ensure_plan()             # 老项目：把现有画面反推成划分决策
+        ensure_sub_plan()         # 老项目：补字幕划分字段（默认跟随原共用关系）
     except Exception:
         pass
 
@@ -352,7 +353,9 @@ def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all
 
     def hit(r):
         if q:
-            blob = " ".join([r.get("what") or "", " ".join(r.get("fit") or []),
+            # 文件名也进检索：标签是 AI 分的，人工找图时通常只记得文件名
+            blob = " ".join([r.get("name") or "", r.get("file") or "",
+                             r.get("what") or "", " ".join(r.get("fit") or []),
                              " ".join(sum((r.get("tags") or {}).values(), []))]).lower()
             if q not in blob:
                 return False
@@ -686,6 +689,67 @@ def write_sents(data):
     os.replace(tmp, SENT)
 
 
+def normalize_sub_plan(items):
+    """老句子补字幕划分字段：默认跟画面共用走，保持原有字幕分组"""
+    changed = False
+    for it in items:
+        if it.get("sub_parts") is None:
+            it["sub_parts"] = 1
+            changed = True
+        if it.get("sub_join_next") is None:
+            it["sub_join_next"] = bool(it.get("join_next"))
+            changed = True
+    return changed
+
+
+def ensure_sub_plan():
+    if not os.path.exists(SENT):
+        return False
+    sd = read_sents()
+    items = sd.get("items") or []
+    if not items or not normalize_sub_plan(items):
+        return False
+    write_sents(sd)
+    return True
+
+
+def sub_unit_map(items):
+    """句子号 → 所属字幕单元（首末句、共几句、拆几段、是否已与下一段合并）"""
+    rows = [it for it in items if it.get("start") is not None]
+    units, cur = [], []
+    for it in rows:
+        cur.append(it)
+        if not it.get("sub_join_next"):
+            units.append(cur)
+            cur = []
+    if cur:
+        units.append(cur)
+    out = {}
+    for u in units:
+        info = {"first": u[0]["n"], "last": u[-1]["n"],
+                "sents": [x["n"] for x in u],
+                "parts": max(1, int(u[0].get("sub_parts") or 1)),
+                "join_next": bool(u[-1].get("sub_join_next")),
+                "dur": round(u[-1]["end"] - u[0]["start"], 2)}
+        for x in u:
+            out[x["n"]] = info
+    return out
+
+
+def attach_plan(d):
+    """给画面贴上前端要的合并 / 字幕划分状态"""
+    by_n = {it["n"]: it for it in (read_sents().get("items") or [])}
+    if not by_n:
+        return d
+    um = sub_unit_map(list(by_n.values()))
+    for s in d.get("items") or []:
+        ents = s.get("sents") or [s.get("n")]
+        s["join_next"] = bool(by_n.get(ents[-1], {}).get("join_next"))
+        s["sub"] = um.get(ents[0])
+    d["sents_total"] = len(by_n)
+    return d
+
+
 def ensure_plan():
     """老项目：从现有画面反推「哪几句共用、每段拆几刀」，只做一次"""
     if not (os.path.exists(SENT) and os.path.exists(SHOTS)):
@@ -853,15 +917,7 @@ class H(BaseHTTPRequestHandler):
                     pass
             self._json(SCAN)
         elif p == "/api/shots":
-            d = read_shots()
-            sd = read_sents()
-            by_n = {it["n"]: it for it in (sd.get("items") or [])}
-            if by_n:
-                # 合并状态存在句子上，读的时候贴回画面，前端不用再拉一次
-                for s in d.get("items") or []:
-                    last = (s.get("sents") or [s.get("n")])[-1]
-                    s["join_next"] = bool(by_n.get(last, {}).get("join_next"))
-                d["sents_total"] = len(by_n)
+            d = attach_plan(read_shots())   # 合并状态、字幕划分都贴回画面，前端不用再拉句子表
             if d.get("items"):
                 refresh_shot_checks(d)   # 规则可能改过，读的时候重算一遍，别拿旧统计
             self._json(d)
@@ -1119,6 +1175,8 @@ class H(BaseHTTPRequestHandler):
                 if pair:
                     it["scene"], it["clue"] = pair
                     kept += 1
+                it.setdefault("sub_parts", 1)
+                it.setdefault("sub_join_next", False)
 
             with open(SENT, "w", encoding="utf-8") as f:
                 json.dump({"limit": limit, "items": items}, f, ensure_ascii=False, indent=1)
@@ -1207,6 +1265,7 @@ class H(BaseHTTPRequestHandler):
                    "total": sd.get("total", 0), "sents_total": len(sents)}
             refresh_shot_checks(out)
             write_shots(out)
+            attach_plan(out)
             self._json({"ok": True, "kept": kept, "missing": missing, **out})
             return
 
@@ -1228,10 +1287,17 @@ class H(BaseHTTPRequestHandler):
                     num -= 1
                 return num
 
+            def sub_start(num):
+                while num - 1 in by_n and by_n[num - 1].get("sub_join_next"):
+                    num -= 1
+                return num
+
             if action == "reset":
                 for it in items:
                     it["parts"] = 1
                     it["join_next"] = False
+                    it["sub_parts"] = 1
+                    it["sub_join_next"] = False
                 focus = items[0]["n"]
             elif action == "parts":
                 first = by_n.get(group_start(n))
@@ -1253,6 +1319,26 @@ class H(BaseHTTPRequestHandler):
                     if first:
                         first["parts"] = 1
                 focus = group_start(n)
+            elif action == "sub_parts":
+                first = by_n.get(sub_start(n))
+                if not first:
+                    self._json({"ok": False, "msg": "找不到句子 %d" % n}, 404)
+                    return
+                first["sub_parts"] = max(1, min(6, int(body.get("parts") or 1)))
+                focus = first["n"]
+            elif action == "sub_join":
+                hit = by_n.get(n)
+                if not hit:
+                    self._json({"ok": False, "msg": "找不到句子 %d" % n}, 404)
+                    return
+                turning_on = not hit.get("sub_join_next", False)
+                hit["sub_join_next"] = turning_on
+                if turning_on:
+                    # 两段字幕合成一条：原来拆过的归 1
+                    first = by_n.get(sub_start(n))
+                    if first:
+                        first["sub_parts"] = 1
+                focus = sub_start(n)
             else:
                 self._json({"ok": False, "msg": "未知操作"}, 400)
                 return
@@ -1264,6 +1350,7 @@ class H(BaseHTTPRequestHandler):
                    "total": sd.get("total", 0), "sents_total": len(items)}
             refresh_shot_checks(out)
             write_shots(out)
+            attach_plan(out)
             self._json({"ok": True, "focus": focus, "kept": kept,
                         "missing": missing, **out})
             return
@@ -1585,6 +1672,20 @@ class H(BaseHTTPRequestHandler):
                 self._json({"ok": False, "msg": str(e)}, 400)
                 return
             self._json({"ok": True, "boxes": boxes, "w": cover.W, "h": cover.H})
+            return
+
+        if p == "/api/cover/image":
+            import io
+            import cover
+            conf = body.get("conf") or cover.load_conf()
+            try:
+                img = cover.render_conf(conf)
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+                return
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            self._send(200, buf.getvalue(), "image/png")
             return
 
         if p == "/api/cover/preview" or p == "/api/cover/export":

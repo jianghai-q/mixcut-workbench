@@ -402,6 +402,8 @@ audio{flex:1;min-width:220px;height:34px}
 }
 .ctabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .sdrag{font-size:11px;color:var(--faint);line-height:1.5}
+.calign{display:flex;gap:6px}
+.calign .sbtn{flex:1;text-align:center}
 .sline textarea{
   width:100%;border:1px solid var(--line);border-radius:6px;padding:4px 6px;
   font-size:12px;font-family:inherit;line-height:1.45;resize:vertical;color:var(--text);
@@ -472,6 +474,10 @@ audio{flex:1;min-width:220px;height:34px}
   cursor:pointer;padding:2px 4px;white-space:nowrap;
 }
 .libren:hover{color:var(--accent)}
+.libren-in{
+  flex:1;min-width:0;width:100%;border:1px solid var(--accent);border-radius:5px;
+  padding:2px 5px;font-size:12px;color:var(--text);background:#fff;outline:none;
+}
 .libnew{
   width:100%;text-align:left;border:none;background:none;padding:8px;font-size:12.5px;
   color:var(--accent);cursor:pointer;border-top:1px solid var(--line);margin-top:4px;
@@ -532,6 +538,34 @@ audio{flex:1;min-width:220px;height:34px}
   border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 9px;
   font-size:11.5px;color:var(--accent);cursor:pointer;
 }
+
+document.getElementById("coverDownload").addEventListener("click", async () => {
+  const stat = document.getElementById("coverStat");
+  try {
+    const r = await fetch("/api/cover/image", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conf: collectCover() })
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      stat.innerHTML = `<span class="warn">${esc(e.msg || "导出失败")}</span>`;
+      return;
+    }
+    const blob = await r.blob();
+    const u = URL.createObjectURL(blob);
+    const d = new Date(), p2 = n => String(n).padStart(2, "0");
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = `封面_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 3000);
+    stat.textContent = "已导出 1080×1920 PNG，请到浏览器下载目录查看";
+  } catch (e) {
+    stat.innerHTML = `<span class="warn">${esc("导出失败：" + e.message)}</span>`;
+  }
+});
 
 /* 封面素材选择器 */
 #cpicker{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:60}
@@ -704,6 +738,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
     <section id="tabMedia" style="display:none">
       <div class="src-bar">
+        <input id="mediaSearch" placeholder="按文件名筛选已扫素材" style="max-width:210px;flex:0 1 210px">
         <input id="srcDir" placeholder="素材目录绝对路径，例如 D:\素材\2026春季招商">
         <div class="aspect">
           <button data-a="portrait" class="on">竖屏 9:16</button>
@@ -719,7 +754,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
     <section id="tabDesc" style="display:none">
       <div class="src-bar" style="flex-wrap:wrap">
         <span class="scan-stat" id="descStat">还没有数据</span>
-        <input id="descSearch" placeholder="搜 what / 标签，不搜文件名">
+        <input id="descSearch" placeholder="搜文件名 / what / 标签">
         <select id="descStatus">
           <option value="all">全部</option>
           <option value="todo">待描述</option>
@@ -817,6 +852,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
     <section id="tabCover" style="display:none">
       <div class="shot-bar">
         <button class="gen" id="coverExport">保存封面</button>
+        <button class="sbtn" id="coverDownload">导出 PNG</button>
         <button class="sbtn" id="coverPick">换素材</button>
         <span class="shot-stat" id="coverStat">选一张素材，改文案，右边调参数</span>
       </div>
@@ -841,6 +877,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
           <div class="sgroup cel" data-el="Title">
             <div class="sdrag">在左侧预览上拖动「标题」框可直接改位置</div>
+            <div class="calign"><button class="sbtn" data-center="x" data-cel="Title">水平居中</button><button class="sbtn" data-center="y" data-cel="Title">垂直居中</button></div>
             <div class="sline"><span>文字</span><textarea id="cTitle" rows="2" placeholder="回车换行"></textarea><b></b></div>
             <div class="sline"><span>字号</span><input type="range" id="cTitleSize" min="40" max="220" step="2"><b id="cTitleSizeV">124</b></div>
             <div class="sline"><span>字体</span><select id="cTitleFont"></select><b></b></div>
@@ -848,7 +885,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
             <div class="shead"><label>渐变填充</label><input type="checkbox" id="cTitleGradOn"></div>
             <div class="sline"><span>上</span><input type="color" id="cTitleGrad1"><b></b></div>
             <div class="sline"><span>下</span><input type="color" id="cTitleGrad2"><b></b></div>
-            <div class="sline"><span>描边</span><input type="range" id="cTitleStroke" min="0" max="24" step="1"><b id="cTitleStrokeV">10</b></div>
+            <div class="shead"><label>描边</label><input type="checkbox" id="cTitleStrokeOn"></div>
+            <div class="sline"><span>宽度</span><input type="range" id="cTitleStroke" min="0" max="24" step="1"><b id="cTitleStrokeV">10</b></div>
             <div class="sline"><span>描边色</span><input type="color" id="cTitleStrokeColor"><b></b></div>
             <div class="shead"><label>背景底板</label><input type="checkbox" id="cTitleBoxOn"></div>
             <div class="sline"><span>底色</span><input type="color" id="cTitleBoxColor"><b></b></div>
@@ -865,6 +903,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
           <div class="sgroup cel" data-el="Sub" style="display:none">
             <div class="sdrag">在左侧预览上拖动「副标题」框可直接改位置</div>
+            <div class="calign"><button class="sbtn" data-center="x" data-cel="Sub">水平居中</button><button class="sbtn" data-center="y" data-cel="Sub">垂直居中</button></div>
             <div class="sline"><span>文字</span><input id="cSub" type="text"><b></b></div>
             <div class="sline"><span>字号</span><input type="range" id="cSubSize" min="20" max="120" step="2"><b id="cSubSizeV">42</b></div>
             <div class="sline"><span>字体</span><select id="cSubFont"></select><b></b></div>
@@ -872,7 +911,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
             <div class="shead"><label>渐变填充</label><input type="checkbox" id="cSubGradOn"></div>
             <div class="sline"><span>上</span><input type="color" id="cSubGrad1"><b></b></div>
             <div class="sline"><span>下</span><input type="color" id="cSubGrad2"><b></b></div>
-            <div class="sline"><span>描边</span><input type="range" id="cSubStroke" min="0" max="24" step="1"><b id="cSubStrokeV">0</b></div>
+            <div class="shead"><label>描边</label><input type="checkbox" id="cSubStrokeOn"></div>
+            <div class="sline"><span>宽度</span><input type="range" id="cSubStroke" min="0" max="24" step="1"><b id="cSubStrokeV">0</b></div>
             <div class="sline"><span>描边色</span><input type="color" id="cSubStrokeColor"><b></b></div>
             <div class="shead"><label>背景底板</label><input type="checkbox" id="cSubBoxOn"></div>
             <div class="sline"><span>底色</span><input type="color" id="cSubBoxColor"><b></b></div>
@@ -889,6 +929,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 
           <div class="sgroup cel" data-el="Badge" style="display:none">
             <div class="sdrag">在左侧预览上拖动「角标」框可直接改位置</div>
+            <div class="calign"><button class="sbtn" data-center="x" data-cel="Badge">水平居中</button><button class="sbtn" data-center="y" data-cel="Badge">垂直居中</button></div>
             <div class="shead"><label>显示角标</label><input type="checkbox" id="cBadgeOn"></div>
             <div class="sline"><span>文字</span><input id="cBadge" type="text"><b></b></div>
             <div class="sline"><span>字号</span><input type="range" id="cBadgeSize" min="16" max="96" step="2"><b id="cBadgeSizeV">32</b></div>
@@ -897,7 +938,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
             <div class="shead"><label>渐变填充</label><input type="checkbox" id="cBadgeGradOn"></div>
             <div class="sline"><span>上</span><input type="color" id="cBadgeGrad1"><b></b></div>
             <div class="sline"><span>下</span><input type="color" id="cBadgeGrad2"><b></b></div>
-            <div class="sline"><span>描边</span><input type="range" id="cBadgeStroke" min="0" max="16" step="1"><b id="cBadgeStrokeV">0</b></div>
+            <div class="shead"><label>描边</label><input type="checkbox" id="cBadgeStrokeOn"></div>
+            <div class="sline"><span>宽度</span><input type="range" id="cBadgeStroke" min="0" max="16" step="1"><b id="cBadgeStrokeV">0</b></div>
             <div class="sline"><span>描边色</span><input type="color" id="cBadgeStrokeColor"><b></b></div>
             <div class="shead"><label>背景底板</label><input type="checkbox" id="cBadgeBoxOn"></div>
             <div class="sline"><span>底色</span><input type="color" id="cBadgeBoxColor"><b></b></div>
@@ -1002,7 +1044,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <button class="pkf on" data-k="all">全部</button>
       <button class="pkf" data-k="video">视频</button>
       <button class="pkf" data-k="image">图片</button>
-      <input id="pkSearch" placeholder="搜 what / 标签，不搜文件名">
+      <input id="pkSearch" placeholder="搜文件名 / what / 标签">
       <button id="pkClose">关闭</button>
     </div>
     <div class="pk-tagbar" id="pkTags"></div>
@@ -1424,6 +1466,10 @@ const fmtSize = (b) => b > 1073741824 ? (b / 1073741824).toFixed(1) + " GB"
 function renderMedia(j) {
   lastScan = j;
   const items = j.items || [];
+  const kw = (document.getElementById("mediaSearch").value || "").trim().toLowerCase();
+  const shown = kw
+    ? items.filter(x => ((x.name || "") + " " + (x.file || "")).toLowerCase().includes(kw))
+    : items;
   const ok = items.filter(x => x.verdict === "ok").length;
   const warn = items.filter(x => x.verdict === "warn").length;
   const drop = items.filter(x => x.verdict === "drop").length;
@@ -1435,9 +1481,10 @@ function renderMedia(j) {
   const cross = items.filter(x => x.verdict !== "drop" &&
     ((aspect === "portrait" && x.w > x.h) || (aspect === "landscape" && x.h > x.w))).length;
   if (cross) stat += ` · ${cross} 条方向与成片不同，走模糊填充`;
+  if (kw) stat += ` · 文件名含「${kw}」的 ${shown.length} 条`;
   document.getElementById("scanStat").textContent = stat;
 
-  document.getElementById("mediaGrid").innerHTML = items.map(it => {
+  document.getElementById("mediaGrid").innerHTML = shown.map(it => {
     const tag = it.verdict === "ok" ? '<span class="mtag ok">可用</span>'
               : it.verdict === "warn" ? '<span class="mtag warn">注意</span>'
               : '<span class="mtag drop">剔除</span>';
@@ -1457,6 +1504,10 @@ function renderMedia(j) {
     </div>`;
   }).join("");
 }
+
+document.getElementById("mediaSearch").addEventListener("input", () => {
+  if (lastScan) renderMedia(lastScan);
+});
 
 async function pollScan() {
   const j = await fetch("/api/scan/status", { cache: "no-store" }).then(r => r.json());
@@ -1663,6 +1714,29 @@ function shotDetail(s, items, problems) {
     `<button data-plan-parts="${k}" class="${k === s.parts ? "on" : ""}"${k > cap ? " disabled" : ""}>${k}</button>`
   ).join("");
 
+  // 字幕划分（与画面划分互不影响）：单元可能跨多个句子/画面
+  const su = s.sub || null;
+  let subField = "";
+  if (su) {
+    const suSents = su.sents || [];
+    const suContig = suSents.every((v, i) => i === 0 || v === suSents[i - 1] + 1);
+    const suRange = suSents.length > 1
+      ? (suContig ? `${suSents[0]}–${suSents[suSents.length - 1]}` : suSents.join("、"))
+      : `${su.first}`;
+    const subCap = Math.max(1, Math.min(6, Math.floor((su.dur || 0) / 0.4 + 1e-6)));
+    const subMax = Math.max(subCap, su.parts || 1);
+    const subBtns = Array.from({ length: subMax }, (_, i) => i + 1).map(k =>
+      `<button data-sub-parts="${k}" class="${k === su.parts ? "on" : ""}"${k > subCap ? " disabled" : ""}>${k}</button>`
+    ).join("");
+    const subCanJoin = su.last < sentsTotal;
+    subField = `<div class="sd-field">
+        <label>字幕划分 · 第 ${suRange} 句${suSents.length > 1 ? "（合并）" : ""}</label>
+        <div class="plan-parts">${subBtns}</div>
+        <button class="sbtn plan-join${su.join_next ? " on" : ""}" data-sub-join="${su.last}"${subCanJoin ? "" : " disabled"}>${su.join_next ? "已与下一段字幕合并 · 点击取消" : "与下一段字幕合并"}</button>
+        <div class="shint">${subCap < 2 ? "字幕不到 0.8 秒，拆不开" : `每屏字幕最短 0.4 秒，最多 ${subCap} 段`} · 不影响画面</div>
+      </div>`;
+  }
+
   return `<div class="sd-head">
     <div style="min-width:0">
       <div class="sd-kicker">画面 ${s.n} / ${items.length} · 成片 ${s.start.toFixed(2)}–${s.end.toFixed(2)} 秒 · 时长 ${s.dur.toFixed(2)} 秒${partTag}</div>
@@ -1690,6 +1764,7 @@ function shotDetail(s, items, problems) {
         <button class="sbtn plan-join${s.join_next ? " on" : ""}" data-plan-join="1"${canJoin ? "" : " disabled"}>${s.join_next ? "已与下一段共用 · 点击取消" : "与下一段共用"}</button>
         <div class="shint">${cap < 2 ? "这段不到 0.8 秒，拆不开" : `每段最短 0.4 秒，最多 ${cap} 段`}</div>
       </div>
+      ${subField}
       <div class="sd-field">
         <label>素材</label>
         <button class="mpick" id="pickBtn">
@@ -1801,6 +1876,14 @@ document.getElementById("shotMain").addEventListener("click", async (ev) => {
     planAction("join", ents[ents.length - 1]);
     return;
   }
+  const sp = ev.target.closest("[data-sub-parts]");
+  if (sp) {
+    const s = (shotData.items || []).find(x => x.n === curShot);
+    if (s && s.sub) planAction("sub_parts", s.sub.first, +sp.dataset.subParts);
+    return;
+  }
+  const sj = ev.target.closest("[data-sub-join]");
+  if (sj) { planAction("sub_join", +sj.dataset.subJoin); return; }
   const pl = ev.target.closest("#playClip");
   if (pl) {
     const s = (shotData.items || []).find(x => x.n === curShot);
@@ -2449,16 +2532,44 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#libPick")) document.getElementById("libPop").classList.remove("on");
 });
 document.getElementById("libList").addEventListener("click", async (ev) => {
+  if (ev.target.closest(".libren-in")) return;      // 点正在编辑的输入框不算选库
   const ren = ev.target.closest("[data-ren]");
   if (ren) {
-    const row = curLibs.find(l => l.id === ren.dataset.ren);
-    const name = prompt("库名", row ? row.name : "");
-    if (!name || !name.trim()) return;
-    await fetch("/api/libraries/" + ren.dataset.ren, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim() })
+    ev.stopPropagation();
+    const row = ren.closest(".librow");
+    const span = row.querySelector(".n");
+    if (!row || !span) return;
+    // 不用 prompt()：内嵌预览（WorkBuddy 面板）里浏览器会拦掉弹窗，改成行内编辑
+    const inp = document.createElement("input");
+    inp.className = "libren-in";
+    inp.value = span.textContent;
+    inp.setAttribute("placeholder", "输入新库名，回车保存，Esc 取消");
+    row.replaceChild(inp, span);
+    ren.style.display = "none";
+    inp.focus();
+    inp.select();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return;
+      done = true;
+      const name = inp.value.trim();
+      if (save && name && name !== span.textContent) {
+        await fetch("/api/libraries/" + ren.dataset.ren, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name })
+        });
+        location.reload();
+      } else {
+        row.replaceChild(span, inp);
+        ren.style.display = "";
+      }
+    };
+    inp.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
     });
-    location.reload();
+    inp.addEventListener("blur", () => finish(true));
     return;
   }
   const row = ev.target.closest("[data-lib]");
@@ -2863,6 +2974,7 @@ function paintEl(p, e) {
   g("GradOn").checked = !!gr.on;
   g("Grad1").value = gr.top || e.color;
   g("Grad2").value = gr.bottom || e.color;
+  g("StrokeOn").checked = e.stroke_on !== undefined ? !!e.stroke_on : +e.stroke > 0;
   setRange(id("Stroke"), e.stroke);
   g("StrokeColor").value = e.stroke_color;
   const b = e.box || {};
@@ -2905,7 +3017,7 @@ function collectEl(p, key) {
     text: document.getElementById(COVER_TEXT_ID[p]).value,
     size: +v("Size"), family: v("Font"), color: v("Color"),
     line_gap: old.line_gap || (p === "Title" ? 1.14 : 1.2),
-    stroke: +v("Stroke"), stroke_color: v("StrokeColor"),
+    stroke_on: ck("StrokeOn"), stroke: +v("Stroke"), stroke_color: v("StrokeColor"),
     gradient: { on: ck("GradOn"), top: v("Grad1"), bottom: v("Grad2") },
     box: { on: ck("BoxOn"), color: v("BoxColor"), alpha: +v("BoxAlpha") / 100,
            radius: +v("BoxRadius"), pad_x: pad, pad_y: Math.round(pad * 0.6) },
@@ -2996,7 +3108,28 @@ document.getElementById("coverPanel").addEventListener("input", (ev) => {
     const l = document.getElementById(t.id + "V");
     if (l) l.textContent = t.value;
   }
+  // 勾上描边但宽度还是 0 时给个默认宽度，不然看不见效果
+  if (t.type === "checkbox" && t.checked && /StrokeOn$/.test(t.id)) {
+    const sl = document.getElementById(t.id.replace(/On$/, ""));
+    if (sl && +sl.value === 0) {
+      sl.value = 8;
+      const l = document.getElementById(sl.id + "V");
+      if (l) l.textContent = 8;
+    }
+  }
   onCoverInput();
+});
+
+// 一键居中：只改 pos，不碰其它参数
+document.getElementById("coverPanel").addEventListener("click", (ev) => {
+  const cb = ev.target.closest("[data-center]");
+  if (!cb || !coverConf) return;
+  const key = { Title: "title", Sub: "subtitle", Badge: "badge" }[cb.dataset.cel];
+  if (!key || !coverConf[key]) return;
+  const pos = coverConf[key].pos || (coverConf[key].pos = { x: 50, y: 50 });
+  if (cb.dataset.center === "x") pos.x = 50; else pos.y = 50;
+  paintHits();
+  refreshCover();
 });
 
 /* 面板切换：标题 / 副标题 / 角标，三组控件完全同构 */
