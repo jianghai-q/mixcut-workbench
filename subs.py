@@ -135,67 +135,6 @@ def group_sentences(shots):
     return out
 
 
-MAX_SUB_PARTS = 6
-
-
-def build_subs(sents):
-    """按字幕划分决策（sub_join_next / sub_parts）把句子排成字幕条。
-
-    与画面划分（join_next / parts）完全独立：
-      sub_join_next：这一句的字幕和下一句合并成一条
-      sub_parts    ：这一组字幕拆成 N 条（只看组首句）
-    返回 [{start, end, text}]，时间已压平不重叠。
-    """
-    rows = [s for s in sents if s.get("start") is not None]
-    units, cur = [], []
-    for s in rows:
-        cur.append(s)
-        if not s.get("sub_join_next"):
-            units.append(cur)
-            cur = []
-    if cur:
-        units.append(cur)
-
-    out = []
-    for u in units:
-        parts = max(1, min(MAX_SUB_PARTS, int(u[0].get("sub_parts") or 1)))
-        if parts == 1:
-            out.append({"start": u[0]["start"], "end": u[-1]["end"],
-                        "text": "".join(x["text"] for x in u)})
-        elif parts <= len(u):
-            # 句子够拆：按句边界分组，每组的起止用句子的真实时码
-            buckets = [[] for _ in range(parts)]
-            for i, x in enumerate(u):
-                buckets[min(parts - 1, i * parts // len(u))].append(x)
-            for g in buckets:
-                if g:
-                    out.append({"start": g[0]["start"], "end": g[-1]["end"],
-                                "text": "".join(x["text"] for x in g)})
-        else:
-            # 句数不够拆：时间均分、文字按字数均分
-            st, en = u[0]["start"], u[-1]["end"]
-            text = "".join(x["text"] for x in u)
-            step = (en - st) / parts
-            for i in range(parts):
-                a = round(i * len(text) / parts)
-                b = round((i + 1) * len(text) / parts)
-                t = text[a:b].strip()
-                if t:
-                    out.append({"start": st + i * step,
-                                "end": en if i == parts - 1 else st + (i + 1) * step,
-                                "text": t})
-    res, prev_end = [], 0.0
-    for c in sorted(out, key=lambda x: x["start"]):
-        st = max(c["start"], prev_end)
-        en = max(c["end"], st + 0.3)
-        txt = _clean(c["text"])
-        if not txt:
-            continue
-        res.append({"start": st, "end": en, "text": txt})
-        prev_end = en
-    return res
-
-
 def ts(sec):
     if sec < 0:
         sec = 0

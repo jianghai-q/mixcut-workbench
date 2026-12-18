@@ -449,15 +449,7 @@ def main():
         import subimg
         subimg.configure(os.path.join(BASE, "subs_png"),
                          os.path.join(BASE, "subtitle_style.json"))
-        sents = None
-        sfile = os.path.join(os.path.dirname(SHOTS), "sentences.json")
-        if os.path.exists(sfile):
-            with open(sfile, encoding="utf-8") as f:
-                plan = json.load(f).get("items") or []
-            if plan and all(x.get("start") is not None for x in plan):
-                sents = subsmod.build_subs(plan)       # 字幕按独立划分决策生成
-        if sents is None:
-            sents = subsmod.group_sentences(shots)
+        sents = subsmod.group_sentences(shots)
         st = subimg.load_style()
         if a.size:
             st["size"] = a.size

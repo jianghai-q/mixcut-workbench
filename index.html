@@ -1647,18 +1647,11 @@ function renderShots(j) {
     const ents = s.sents || [s.n];
     const pTag = s.parts > 1 ? ` · ${s.part}/${s.parts}` : "";
     const gTag = ents.length > 1 ? ` · ${ents[0]}–${ents[ents.length - 1]} 句` : "";
-    // 字幕划分：合并成一条 / 拆成多条，直接在分镜表每行看得到
-    let subTag = "";
-    if (s.sub) {
-      const ss = s.sub.sents || [];
-      if (ss.length > 1) subTag += ` · 字幕 ${ss[0]}–${ss[ss.length - 1]} 句`;
-      if (s.sub.parts > 1) subTag += ` · 字幕拆 ${s.sub.parts} 条`;
-    }
     return `<div class="sn-row${bad ? " bad" : ""}${s.black ? " black" : ""}${s.n === curShot ? " on" : ""}" data-shot="${s.n}">
       <span class="sn-n">${s.n}</span>
       <div class="sn-body">
         <div class="sn-text">${esc(s.text)}</div>
-        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag}${subTag} · ${esc(tail)}</div>
+        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag} · ${esc(tail)}</div>
       </div>
       <i class="sn-dot"></i>
     </div>`;
@@ -1694,30 +1687,6 @@ function shotDetail(s, items, problems) {
     `<button data-plan-parts="${k}" class="${k === s.parts ? "on" : ""}"${k > cap ? " disabled" : ""}>${k}</button>`
   ).join("");
 
-  // 字幕划分（与画面划分互不影响）：单元可能跨多个句子/画面
-  const su = s.sub || null;
-  let subField = "";
-  if (su) {
-    const suSents = su.sents || [];
-    const suContig = suSents.every((v, i) => i === 0 || v === suSents[i - 1] + 1);
-    const suRange = suSents.length > 1
-      ? (suContig ? `${suSents[0]}–${suSents[suSents.length - 1]}` : suSents.join("、"))
-      : `${su.first}`;
-    const subCap = Math.max(1, Math.min(6, Math.floor((su.dur || 0) / 0.4 + 1e-6)));
-    const subMax = Math.max(subCap, su.parts || 1);
-    const subBtns = Array.from({ length: subMax }, (_, i) => i + 1).map(k =>
-      `<button data-sub-parts="${k}" class="${k === su.parts ? "on" : ""}"${k > subCap ? " disabled" : ""}>${k}</button>`
-    ).join("");
-    const subCanJoin = su.last < sentsTotal;
-    subField = `<div class="sd-field">
-        <label>字幕划分 · 第 ${suRange} 句${suSents.length > 1 ? "（合并）" : ""}</label>
-        <div class="plan-parts">${subBtns}</div>
-        <button class="sbtn plan-join" data-sub-join="${su.last}"${subCanJoin ? "" : " disabled"}>与下一段字幕合并</button>
-        ${suSents.length > 1 ? `<button class="sbtn plan-join" data-sub-break="${su.first}" style="margin-top:6px">拆开合并（恢复各句独立）</button>` : ""}
-        <div class="shint">${subCap < 2 ? "字幕不到 0.8 秒，拆不开" : `每屏字幕最短 0.4 秒，最多 ${subCap} 段`} · 不影响画面</div>
-      </div>`;
-  }
-
   return `<div class="sd-head">
     <div style="min-width:0">
       <div class="sd-kicker">画面 ${s.n} / ${items.length} · 成片 ${s.start.toFixed(2)}–${s.end.toFixed(2)} 秒 · 时长 ${s.dur.toFixed(2)} 秒${partTag}</div>
@@ -1746,7 +1715,6 @@ function shotDetail(s, items, problems) {
         ${sents.length > 1 ? `<button class="sbtn plan-join" data-plan-break="${firstSent}" style="margin-top:6px">拆开合并（恢复各句独立画面）</button>` : ""}
         <div class="shint">${cap < 2 ? "这段不到 0.8 秒，拆不开" : `每段最短 0.4 秒，最多 ${cap} 段`}</div>
       </div>
-      ${subField}
       <div class="sd-field">
         <label>素材</label>
         <button class="mpick" id="pickBtn">
@@ -1860,16 +1828,6 @@ document.getElementById("shotMain").addEventListener("click", async (ev) => {
   }
   const pb = ev.target.closest("[data-plan-break]");
   if (pb) { planAction("break", +pb.dataset.planBreak); return; }
-  const sp = ev.target.closest("[data-sub-parts]");
-  if (sp) {
-    const s = (shotData.items || []).find(x => x.n === curShot);
-    if (s && s.sub) planAction("sub_parts", s.sub.first, +sp.dataset.subParts);
-    return;
-  }
-  const sj = ev.target.closest("[data-sub-join]");
-  if (sj) { planAction("sub_join", +sj.dataset.subJoin); return; }
-  const sb = ev.target.closest("[data-sub-break]");
-  if (sb) { planAction("sub_break", +sb.dataset.subBreak); return; }
   const pl = ev.target.closest("#playClip");
   if (pl) {
     const s = (shotData.items || []).find(x => x.n === curShot);
