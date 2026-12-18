@@ -1742,7 +1742,8 @@ function shotDetail(s, items, problems) {
       <div class="sd-field">
         <label>画面划分 · 第 ${sentRange} 句${sents.length > 1 ? "（共用）" : ""}</label>
         <div class="plan-parts">${partsBtns}</div>
-        <button class="sbtn plan-join${s.join_next ? " on" : ""}" data-plan-join="1"${canJoin ? "" : " disabled"}>${s.join_next ? "已与下一段共用 · 点击取消" : "与下一段共用"}</button>
+        <button class="sbtn plan-join" data-plan-join="1"${canJoin ? "" : " disabled"}>与下一段共用</button>
+        ${sents.length > 1 ? `<button class="sbtn plan-join" data-plan-break="${firstSent}" style="margin-top:6px">拆开合并（恢复各句独立画面）</button>` : ""}
         <div class="shint">${cap < 2 ? "这段不到 0.8 秒，拆不开" : `每段最短 0.4 秒，最多 ${cap} 段`}</div>
       </div>
       ${subField}
@@ -1857,6 +1858,8 @@ document.getElementById("shotMain").addEventListener("click", async (ev) => {
     planAction("join", ents[ents.length - 1]);
     return;
   }
+  const pb = ev.target.closest("[data-plan-break]");
+  if (pb) { planAction("break", +pb.dataset.planBreak); return; }
   const sp = ev.target.closest("[data-sub-parts]");
   if (sp) {
     const s = (shotData.items || []).find(x => x.n === curShot);

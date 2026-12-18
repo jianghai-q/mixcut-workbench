@@ -808,6 +808,12 @@ def rebuild_shots(sents, old_items):
             cand = [x for k, xs in buckets.items() if k and set(k) <= set(key) for x in xs]
             cand.sort(key=lambda x: (x.get("sents") or [0])[0])
             o = next((x for x in cand if x.get("media")), cand[0] if cand else None)
+            if o is None and key:
+                # 拆开共用画面：老画面包含新句集时，素材沿用给从组首句开始的那段
+                for k, xs in buckets.items():
+                    if k and len(k) > len(key) and list(k[:len(key)]) == list(key):
+                        o = next((x for x in xs if x.get("media")), xs[0])
+                        break
         if o:
             for f in SHOT_FIELDS:
                 if o.get(f) not in (None, ""):
@@ -1319,6 +1325,20 @@ class H(BaseHTTPRequestHandler):
                     if first:
                         first["parts"] = 1
                 focus = group_start(n)
+            elif action == "break":
+                first = by_n.get(group_start(n))
+                if not first:
+                    self._json({"ok": False, "msg": "找不到句子 %d" % n}, 404)
+                    return
+                # 拆开整段共用画面：组内相邻 join_next 全部清零
+                unit = [first]
+                nxt = first["n"] + 1
+                while nxt in by_n and unit[-1].get("join_next"):
+                    unit.append(by_n[nxt])
+                    nxt += 1
+                for it in unit[:-1]:
+                    it["join_next"] = False
+                focus = first["n"]
             elif action == "sub_parts":
                 first = by_n.get(sub_start(n))
                 if not first:
