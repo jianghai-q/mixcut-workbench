@@ -2520,8 +2520,9 @@ document.getElementById("libList").addEventListener("click", async (ev) => {
   if (ren) {
     ev.stopPropagation();
     const row = ren.closest(".librow");
+    if (!row) return;
     const span = row.querySelector(".n");
-    if (!row || !span) return;
+    if (!span) return;
     // 不用 prompt()：内嵌预览（WorkBuddy 面板）里浏览器会拦掉弹窗，改成行内编辑
     const inp = document.createElement("input");
     inp.className = "libren-in";
