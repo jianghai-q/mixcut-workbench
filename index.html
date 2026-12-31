@@ -317,6 +317,7 @@ audio{flex:1;min-width:220px;height:34px}
 .pk-card .d{font-size:10px;color:var(--faint);padding:1px 7px 6px}
 .pk-use{font-style:normal;color:var(--amber)}
 .pk-reason{font-size:10.5px;color:var(--accent);padding:0 7px 7px;line-height:1.45}
+.pk-hits{font-size:10px;color:var(--faint);padding:0 7px 6px;line-height:1.4}
 .sn-cand{color:var(--accent);font-weight:600}
 .pk-what{
   font-size:10.5px;color:var(--muted);padding:0 7px 7px;line-height:1.4;
@@ -741,7 +742,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
     <section id="tabDesc" style="display:none">
       <div class="src-bar" style="flex-wrap:wrap">
         <span class="scan-stat" id="descStat">还没有数据</span>
-        <input id="descSearch" placeholder="搜文件名 / what / 标签">
+        <input id="descSearch" placeholder="描述一个场景，如「孩子们围坐做木工」/ 文件名 / 标签">
         <select id="descStatus">
           <option value="all">全部</option>
           <option value="todo">待描述</option>
@@ -1042,7 +1043,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <button class="pkf on" data-k="all">全部</button>
       <button class="pkf" data-k="video">视频</button>
       <button class="pkf" data-k="image">图片</button>
-      <input id="pkSearch" placeholder="搜文件名 / what / 标签">
+      <input id="pkSearch" placeholder="描述一个场景，如「孩子们围坐做木工」/ 文件名 / 标签">
       <button id="pkClose">关闭</button>
     </div>
     <div class="pk-tagbar" id="pkTags"></div>
@@ -1055,7 +1056,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
         <div class="pk-sec">推荐 · 按当前画面匹配</div>
         <div class="pk-grid" id="pkRec"></div>
       </div>
-      <div class="pk-sec">全部素材 <span id="pkTotal"></span></div>
+      <div class="pk-sec"><span id="pkGridLabel">全部素材</span> <span id="pkTotal"></span></div>
       <div class="pk-grid" id="pkGrid"></div>
     </div>
   </div>
@@ -2042,9 +2043,11 @@ function pkTagsParam() {
 }
 
 async function pkQuery(q, limit) {
+  // 输了描述就按相关度排；空搜索才按用过次数
+  const sort = (q || "").trim() ? "relevance" : "use";
   const url = `/api/media?q=${encodeURIComponent(q || "")}`
     + `&tags=${encodeURIComponent(pkTagsParam())}`
-    + `&sort=use&limit=${limit || 60}`;
+    + `&sort=${sort}&limit=${limit || 60}`;
   return fetch(url, { cache: "no-store" }).then(r => r.json());
 }
 
@@ -2055,6 +2058,7 @@ function pkCard(x, on, reason) {
     <div class="n" title="${esc(x.file || x.name)}">${esc(x.name)}</div>
     <div class="d">${x.kind === "image" ? "图片" : `${(x.dur || 0).toFixed(1)}s`} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"} ${used}</div>
     ${x.what ? `<div class="pk-what">${esc(x.what)}</div>` : ""}
+    ${(x.hits || []).length ? `<div class="pk-hits">命中：${esc(x.hits.slice(0, 4).join("、"))}</div>` : ""}
     ${reason ? `<div class="pk-reason">${esc(reason)}</div>` : ""}
   </div>`;
 }
@@ -2081,13 +2085,15 @@ async function renderPicker() {
   pkBusy = true;
   const s = (shotData.items || []).find(x => x.n === curShot);
   try {
-    const all = await pkQuery(pkKw.trim(), 500);
+    const kw = pkKw.trim();
+    const all = await pkQuery(kw, kw ? 30 : 500);   // 描述搜索：只给最匹配的前 30 条
     pkFacet = all.facet || {};
     const items = (all.items || []).filter(x => pkKind === "all" || x.kind === pkKind);
     document.getElementById("pkGrid").innerHTML = items.map(x =>
       pkCard(x, s && x.id === s.media)).join("") ||
       `<div style="color:var(--faint);font-size:12px;padding:6px">没有匹配的素材</div>`;
     document.getElementById("pkTotal").textContent = `(${items.length})`;
+    document.getElementById("pkGridLabel").textContent = pkKw.trim() ? "搜索结果" : "全部素材";
     renderPkTags();
   } finally {
     pkBusy = false;
@@ -2108,6 +2114,7 @@ async function renderPickRec() {
   const s = (shotData.items || []).find(x => x.n === curShot);
   const base = (s && (s.scene || s.clue)) || (s && s.text) || "";
   const wrap = document.getElementById("pkRecWrap");
+  if (pkKw.trim()) { wrap.style.display = "none"; return; }   // 搜索时别让推荐挡住结果
   const kws = pkKeywords(base);
   if (!kws.length) { wrap.style.display = "none"; return; }
   const results = await Promise.all(kws.slice(0, 4).map(k => pkQuery(k, 4)));

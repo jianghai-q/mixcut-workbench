@@ -342,6 +342,17 @@ def parse_tag_filter(raw):
     return sel
 
 
+def _search_parts(r):
+    """搜索打分字段与权重：what/fit 最重，标签次之，备注和文件名轻"""
+    tags = r.get("tags") or {}
+    tag_txt = " ".join(x for dim in store.DIM_ORDER for x in (tags.get(dim) or []))
+    return [(r.get("what") or "", 3.0),
+            (" ".join(r.get("fit") or []), 3.0),
+            (tag_txt, 2.0),
+            (r.get("dnote") or "", 1.0),
+            ((r.get("name") or "") + " " + (r.get("file") or ""), 0.5)]
+
+
 def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all"):
     rows, _, _ = desc_rows()
     use = _use_count()
@@ -350,20 +361,36 @@ def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all
     for r in rows:
         r["use"] = use.get(r["id"], 0)
 
-    def hit(r):
-        if q:
-            # 文件名也进检索：标签是 AI 分的，人工找图时通常只记得文件名
-            blob = " ".join([r.get("name") or "", r.get("file") or "",
-                             r.get("what") or "", " ".join(r.get("fit") or []),
-                             " ".join(sum((r.get("tags") or {}).values(), []))]).lower()
-            if q not in blob:
-                return False
+    def tag_ok(r):
         for dim, vals in sel.items():
             if vals and not (set(vals) & set((r.get("tags") or {}).get(dim) or [])):
                 return False
         return True
 
-    filtered = [r for r in rows if hit(r)]
+    def mark(r, toks):
+        """按场景描述算相关度；没撞上任何词就剔除"""
+        if not q:
+            return True
+        sc, hits = media.search_score(toks, _search_parts(r))
+        if sc <= 0:
+            return False
+        r["match"] = round(sc, 1)
+        r["hits"] = hits[:8]
+        return True
+
+    base = [r for r in rows if tag_ok(r)]
+    if q:
+        toks = media.search_tokens(q)
+        filtered = [r for r in base if mark(r, toks)]
+        if not filtered:
+            # 二字词一个都没撞上：退到单字兜底，宁可多给几条也别 0 结果
+            toks = media.search_tokens_fallback(q)
+            for r in base:
+                r.pop("match", None)
+                r.pop("hits", None)
+            filtered = [r for r in base if mark(r, toks)]
+    else:
+        filtered = base
     if status == "todo":
         filtered = [r for r in filtered if r.get("status") != "done"]
     elif status == "done":
@@ -376,12 +403,7 @@ def media_query(q="", tags="", sort="relevance", offset=0, limit=60, status="all
     elif sort == "use":
         filtered.sort(key=lambda r: (-r.get("use", 0), r.get("name", "")))
     elif q:
-        def score(r):
-            s = (r.get("what") or "").lower().count(q) * 5
-            s += sum(1 for f in (r.get("fit") or []) if q in str(f).lower()) * 3
-            s += sum(1 for v in sum((r.get("tags") or {}).values(), []) if q in v.lower()) * 2
-            return -s
-        filtered.sort(key=score)
+        filtered.sort(key=lambda r: (-(r.get("match") or 0), -r.get("use", 0), r.get("name", "")))
 
     facet = {k: {} for k in store.DIM_ORDER}
     for r in filtered:

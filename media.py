@@ -7,6 +7,7 @@ ffmpeg / ffprobe 优先用剪映自带的，其次环境变量，最后 PATH。
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -406,6 +407,47 @@ def make_thumb(image, out_path, w=0, h=0):
 
 
 CLIP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clips")
+
+
+_SEARCH_STOP = set("的地得了是在和与及或把被就也都又很个这那些为以于")
+
+
+def search_tokens(q):
+    """场景描述 → 字面检索词：整段 + 中文二字词（不依赖词典/模型）"""
+    s = re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", " ", (q or "").strip().lower())
+    toks = set()
+    for seg in s.split():
+        if len(seg) >= 2:
+            toks.add(seg)
+        if len(seg) >= 2 and any("\u4e00" <= c <= "\u9fff" for c in seg):
+            for i in range(len(seg) - 1):
+                toks.add(seg[i:i + 2])
+    if not toks and s.strip():
+        toks.add(s.strip())
+    return sorted(toks)
+
+
+def search_tokens_fallback(q):
+    """主检索词一条都没命中时的退路：按单字找，去掉常见虚词"""
+    s = re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", " ", (q or "").strip().lower())
+    return sorted({c for c in s if c.strip() and c not in _SEARCH_STOP})
+
+
+def search_score(tokens, parts):
+    """parts: [(text, weight)]；返回 (score, hits)。命中次数封顶 2，避免长描述刷分"""
+    score, hits = 0.0, []
+    for t in tokens:
+        got = False
+        for txt, w in parts:
+            if not txt:
+                continue
+            c = txt.lower().count(t)
+            if c:
+                got = True
+                score += w * min(c, 2)
+        if got:
+            hits.append(t)
+    return score, hits
 
 
 def strip(src, dur, out_dir, n=14, h=180, vw=100):

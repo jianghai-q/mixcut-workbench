@@ -648,21 +648,6 @@ def fill_shots(rows):
     return msg
 
 
-def _search_tokens(q):
-    """把查询切成字面检索词：整段 + 中文二字词（不依赖任何词典/模型）"""
-    import re as _re
-    s = _re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", " ", (q or "").strip().lower())
-    toks = set()
-    for seg in s.split():
-        if len(seg) < 2:
-            continue
-        toks.add(seg)
-        if any("\u4e00" <= c <= "\u9fff" for c in seg):
-            for i in range(len(seg) - 1):
-                toks.add(seg[i:i + 2])
-    return sorted(toks)
-
-
 def search_media(query, limit=20, kind="all", skip_used=False):
     """按字面词召回素材：分词 + 命中计数，不懂语义、不联网。
     agent 负责换词多搜几轮，并看四帧拼图判断。"""
@@ -673,7 +658,7 @@ def search_media(query, limit=20, kind="all", skip_used=False):
         limit = max(1, min(40, int(limit or 20)))
     except (TypeError, ValueError):
         limit = 20
-    toks = _search_tokens(q)
+    toks = media.search_tokens(q)
     if not toks:
         return "query 太短，换一个具体的场景描述（例如「孩子们围在一起做木工」）。"
     desc = load_desc()["items"]
@@ -684,35 +669,32 @@ def search_media(query, limit=20, kind="all", skip_used=False):
             used[mid] = used.get(mid, 0) + 1
     vids = media_list(kind if kind in ("video", "image") else "all")
     all_n = len(media_list("all"))
-    scored = []
-    for v in vids:
-        d = desc.get(v["id"]) or {}
-        tags = d.get("tags") or {}
-        tag_txt = " ".join(x for dim in store.DIM_ORDER for x in (tags.get(dim) or []))
-        parts = [
-            (d.get("what") or "", 3.0),
-            (" ".join(d.get("fit") or []), 3.0),
-            (tag_txt, 2.0),
-            (d.get("note") or "", 1.0),
-            ((v.get("name") or "") + " " + (v.get("file") or ""), 0.5),
-        ]
-        score, hits = 0.0, []
-        for t in toks:
-            got = False
-            for txt, w in parts:
-                if not txt:
-                    continue
-                c = txt.lower().count(t)
-                if c:
-                    got = True
-                    score += w * min(c, 2)
-            if got:
-                hits.append(t)
-        if score <= 0:
-            continue
-        if skip_used and used.get(v["id"], 0) > 0:
-            continue
-        scored.append((score, hits, v, d))
+
+    def collect(tks):
+        found = []
+        for v in vids:
+            d = desc.get(v["id"]) or {}
+            tags = d.get("tags") or {}
+            tag_txt = " ".join(x for dim in store.DIM_ORDER for x in (tags.get(dim) or []))
+            parts = [
+                (d.get("what") or "", 3.0),
+                (" ".join(d.get("fit") or []), 3.0),
+                (tag_txt, 2.0),
+                (d.get("note") or "", 1.0),
+                ((v.get("name") or "") + " " + (v.get("file") or ""), 0.5),
+            ]
+            score, hits = media.search_score(tks, parts)
+            if score <= 0:
+                continue
+            if skip_used and used.get(v["id"], 0) > 0:
+                continue
+            found.append((score, hits, v, d))
+        return found
+
+    scored = collect(toks)
+    if not scored:      # 二字词没撞上：退到单字兜底，别直接 0 结果
+        toks = media.search_tokens_fallback(q)
+        scored = collect(toks)
     if not scored:
         return ("【素材搜索】查询「%s」没有匹配到任何素材（库内共 %d 条，纯字面匹配）。\n"
                 "换个说法再搜：拆成更短更常见的词，或换同义词（例如「小朋友 / 孩子」「手工 / 木工」「围坐 / 围在一起」）。"
