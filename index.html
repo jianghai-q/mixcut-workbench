@@ -302,6 +302,9 @@ audio{flex:1;min-width:220px;height:34px}
 .pkf.on{background:var(--accent-soft);border-color:#c7d2fe;color:var(--accent);font-weight:600}
 .pk-head input{flex:1;max-width:300px;border:1px solid var(--line);border-radius:7px;padding:6px 10px;font-size:12.5px}
 .pk-head button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 11px;font-size:12px;color:var(--muted);cursor:pointer}
+.pk-head #cpUpload,.pk-head #pkUpload{color:var(--accent);border-color:#c7d2fe;background:var(--accent-soft)}
+.upmsg{font-size:11px;color:var(--muted);max-width:120px;line-height:1.4}
+.upmsg.err{color:var(--red)}
 .pk-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
 .pk-grid{padding:14px 16px;columns:164px;column-gap:11px}
 .pk-tagbar{
@@ -1027,6 +1030,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <button class="pkf" data-k="video">视频</button>
       <button class="pkf" data-k="image">图片</button>
       <input id="cpSearch" placeholder="按文件名过滤…">
+      <button id="cpUpload" title="从电脑选一张图片直接用（会保存进当前素材库）">上传原图</button>
+      <input type="file" id="cpFile" accept="image/*" style="display:none">
+      <span class="upmsg" id="cpUpMsg"></span>
       <button id="cpClose">关闭</button>
     </div>
     <div class="pk-scroll">
@@ -1044,6 +1050,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <button class="pkf" data-k="video">视频</button>
       <button class="pkf" data-k="image">图片</button>
       <input id="pkSearch" placeholder="描述一个场景，如「孩子们围坐做木工」/ 文件名 / 标签">
+      <button id="pkUpload" title="从电脑选一张图片直接用（会保存进当前素材库）">上传原图</button>
+      <input type="file" id="pkFile" accept="image/*" style="display:none">
+      <span class="upmsg" id="pkUpMsg"></span>
       <button id="pkClose">关闭</button>
     </div>
     <div class="pk-tagbar" id="pkTags"></div>
@@ -2211,6 +2220,24 @@ document.getElementById("pkCand").addEventListener("click", (ev) => {
   const card = ev.target.closest("[data-m]");
   if (card) pickMedia(card);
 });
+document.getElementById("pkUpload").addEventListener("click", () => document.getElementById("pkFile").click());
+document.getElementById("pkFile").addEventListener("change", async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if (!f) return;
+  const msg = document.getElementById("pkUpMsg");
+  msg.className = "upmsg"; msg.textContent = "上传中…";
+  try {
+    const it = await uploadLocalImage(f);
+    const s = (shotData.items || []).find(x => x.n === curShot);
+    if (!s) return;
+    document.getElementById("picker").classList.remove("on");
+    msg.textContent = "";
+    patchShot(curShot, { media: it.id, src_in: 0, src_out: +s.dur.toFixed(2) });
+  } catch (e) {
+    msg.className = "upmsg err"; msg.textContent = e.message || "上传失败";
+  }
+});
 
 document.querySelectorAll(".pkf").forEach(b => b.addEventListener("click", () => {
   pkKind = b.dataset.k;
@@ -3237,11 +3264,23 @@ document.getElementById("expMask").addEventListener("click", (ev) => {
   if (ev.target.id === "expMask") ev.currentTarget.style.display = "none";
 });
 
+/* 上传本地图片：存进当前库 uploads/ 并登记为素材，返回素材条目 */
+async function uploadLocalImage(file) {
+  const r = await fetch("/api/media/upload?name=" + encodeURIComponent(file.name), {
+    method: "POST",
+    body: file
+  });
+  const d = await r.json().catch(() => ({ ok: false, msg: "服务返回异常" }));
+  if (!d.ok) throw new Error(d.msg || "上传失败");
+  if (lastScan) lastScan.items = (lastScan.items || []).concat([d.item]);
+  return d.item;
+}
+
 /* 封面素材选择器 */
 function openCoverPicker() {
-  if (!coverImages.length) return;
   document.getElementById("cpCount").textContent = `${coverImages.length} 条素材`;
   document.getElementById("cpSearch").value = "";
+  document.getElementById("cpUpMsg").textContent = "";
   cpKind = "all"; cpKw = "";
   document.querySelectorAll("#cpicker .pkf").forEach(b => b.classList.toggle("on", b.dataset.k === "all"));
   renderCoverPicker();
@@ -3286,6 +3325,25 @@ document.getElementById("cpicker").addEventListener("click", (ev) => {
 });
 document.getElementById("coverPick").addEventListener("click", openCoverPicker);
 document.getElementById("coverPick2").addEventListener("click", openCoverPicker);
+document.getElementById("cpUpload").addEventListener("click", () => document.getElementById("cpFile").click());
+document.getElementById("cpFile").addEventListener("change", async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if (!f) return;
+  const msg = document.getElementById("cpUpMsg");
+  msg.className = "upmsg"; msg.textContent = "上传中…";
+  try {
+    const it = await uploadLocalImage(f);
+    coverImages = (coverImages || []).filter(x => x.id !== it.id).concat([it]);
+    coverConf = { ...(coverConf || {}), image: it.id };
+    document.getElementById("cpicker").classList.remove("on");
+    paintCover({ ...collectCover(), image: it.id });
+    refreshCover();
+    msg.textContent = "";
+  } catch (e) {
+    msg.className = "upmsg err"; msg.textContent = e.message || "上传失败";
+  }
+});
 
 /* ---------- 启动 ---------- */
 (async () => {

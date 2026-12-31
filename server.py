@@ -265,6 +265,7 @@ def purge_media(ids):
         save_scan_file(d)
 
     idx = load_desc()
+    up_dir = os.path.join(os.path.dirname(SCAN_FILE), "uploads")
     for x in gone:
         idx.pop(x["id"], None)
         sheet = x.get("sheet") or ""
@@ -273,6 +274,14 @@ def purge_media(ids):
                 os.remove(os.path.join(SHEETS, os.path.basename(sheet)))
             except OSError:
                 pass
+        # 上传进库的图片：文件在工作台库目录里，删素材连文件一起清掉
+        if x.get("uploaded"):
+            fp = x.get("path") or ""
+            if fp and os.path.dirname(os.path.abspath(fp)) == os.path.abspath(up_dir):
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass
     save_desc(idx)
 
     SCAN["items"] = d["items"]
@@ -1129,11 +1138,120 @@ class H(BaseHTTPRequestHandler):
         self._json({"ok": True, "url": "/audio/" + fname, "file": fname,
                     "dur": dur, "name": name})
 
+    def _upload_media(self, n):
+        """收用户上传的本地图片：存到当前库的 uploads/，登记成库内一条图片素材，
+        这样封面、分镜、成片都能像普通素材一样直接用它。"""
+        qs = parse_qs(urlparse(self.path).query)
+        raw_name = (qs.get("name") or ["image"])[0] or "image"
+        raw_name = os.path.basename(raw_name.replace("\\", "/")).strip() or "image"
+        ext = os.path.splitext(raw_name)[1].lower()
+        if n <= 0:
+            self._json({"ok": False, "msg": "没有收到文件"}, 400)
+            return
+        if n > 80 * 1024 * 1024:
+            self._json({"ok": False, "msg": "图片太大（上限 80MB）"}, 413)
+            return
+        if ext not in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"):
+            self._json({"ok": False, "msg": "不支持的图片格式：%s（支持 jpg/png/webp/bmp/gif）" % (ext or "无扩展名")}, 400)
+            return
+
+        up_dir = os.path.join(os.path.dirname(SCAN_FILE), "uploads")
+        os.makedirs(up_dir, exist_ok=True)
+        base = os.path.splitext(raw_name)[0][:60] or "image"
+        fp = os.path.join(up_dir, "up_%d_%s%s" % (int(time.time() * 1000), base, ext))
+        tmp = fp + ".part"
+        left = n
+        try:
+            with open(tmp, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            if left > 0:
+                raise IOError("只收到 %d/%d 字节" % (n - left, n))
+            os.replace(tmp, fp)
+        except Exception as e:
+            for q in (tmp, fp):
+                try:
+                    os.remove(q)
+                except OSError:
+                    pass
+            self._json({"ok": False, "msg": "写入失败：%r" % e}, 500)
+            return
+
+        try:
+            meta = media.probe(fp, False)
+        except Exception as e:
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+            self._json({"ok": False, "msg": "读不出图片内容：%s" % str(e)[:80]}, 400)
+            return
+        if not meta.get("w") or not meta.get("h"):
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+            self._json({"ok": False, "msg": "读不出图片尺寸"}, 400)
+            return
+
+        # 缩略图：优先 ffmpeg，失败退 Pillow，两者都不行就留空缩略图，不挡上传
+        fid = media.file_id(fp)
+        key = media._key(fp)
+        sheet_name = "%s_i_fit.jpg" % key
+        sheet_path = os.path.join(SHEETS, sheet_name)
+        ok_thumb = False
+        try:
+            ok_thumb = media.make_thumb(fp, sheet_path)
+        except Exception:
+            ok_thumb = False
+        if not ok_thumb or not os.path.exists(sheet_path):
+            try:
+                from PIL import Image as _Image
+                im = _Image.open(fp)
+                if im.mode not in ("RGB", "L"):
+                    im = im.convert("RGB")
+                im.thumbnail((640, 640))
+                im.save(sheet_path, "JPEG", quality=88)
+                ok_thumb = True
+            except Exception:
+                ok_thumb = False
+        if not ok_thumb or not os.path.exists(sheet_path):
+            sheet_name = ""
+
+        entry = {
+            "id": fid, "root": up_dir, "file": os.path.basename(fp), "name": raw_name,
+            "kind": "image", "path": fp,
+            "w": meta["w"], "h": meta["h"], "codec": meta.get("codec", ""),
+            "dur": 0, "fps": 0.0, "size": meta.get("size", n), "rot": 0.0,
+            "sheet": sheet_name, "sv": media.SHEET_VER,
+            "verdict": "ok", "note": "本地图片", "uploaded": True,
+        }
+        with SCAN_LOCK:
+            d = load_scan_file()
+            items = [x for x in (d.get("items") or []) if x.get("id") != fid]
+            items.append(entry)
+            d.update({"items": items, "dir": SCAN.get("dir") or d.get("dir") or up_dir,
+                      "at": datetime.now().isoformat(timespec="seconds")})
+            save_scan_file(d)
+        SCAN["items"] = d["items"]
+        SCAN["total"] = len(d["items"])
+        SCAN["done"] = len(d["items"])
+        _PURGED.discard(fid)
+        self._json({"ok": True, "item": {k: entry[k] for k in (
+            "id", "name", "file", "kind", "w", "h", "dur", "sheet", "root")}})
+
     def do_POST(self):
         p = unquote(self.path.split("?")[0])   # 中文文件名等要解码后再匹配路由
         n = int(self.headers.get("Content-Length") or 0)
         if p == "/api/audio/upload":
             self._upload_audio(n)      # 二进制体，不能先按 JSON 读
+            return
+        if p == "/api/media/upload":
+            self._upload_media(n)      # 同样走二进制体
             return
         try:
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
