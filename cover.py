@@ -60,7 +60,7 @@ def _element(text="", size=48, family="微软雅黑", color="#FFFFFF",
 DEFAULT = {
     "image": "",
     "src_ts": 0.3,
-    "focus": {"x": 0.5, "y": 0.45, "zoom": 1.0, "dx": 0.0, "dy": 0.0},
+    "focus": {"x": 0.5, "y": 0.5, "zoom": 1.0, "dx": 0.0, "dy": 0.0},
     "title": dict(_element("一套课\n两个月的现金流", 124, "阿里巴巴普惠体",
                            shadow_on=True, pos=(54, 80)),
                   line_gap=1.14, stroke=10, stroke_on=True, stroke_color="#0B0B0B",
@@ -144,23 +144,25 @@ def save_conf(c):
 # ---------- 图片 ----------
 
 def _scaled_cover(path, w=W, h=H, focus=None, zoom=1.0):
-    """把源图放大到铺满画布，返回 (放大图, 裁切窗口左上角 x, y, 宽, 高)。
+    """以 3:4 可见区（居中、高 75%）为编辑画框摆放源图，返回 (放大图, 左上角 x, y, 宽, 高)。
 
-    x/y 正常在 [0, nw-w]×[0, nh-h] 内；自由平移（focus.dx/dy）可越界，
-    越界意味着画布边缘会露出背景（预览里是模糊底图，导出时已合成好）。
+    zoom=1 的最小缩放 = 刚好铺满 3:4 可见区（不要求铺满 9:16，上下可露模糊背景）；
+    focus.x / focus.y ∈ [0,1] 是在"仍盖满 3:4 可见区"范围内的位置比例：
+      x=0 图片左边贴框左、x=1 右边贴框右；y=0 图片顶边贴框顶、y=1 底边贴框底。
+    摆放后图片左上角 (ox, oy) 一定在框外或贴框边，所以框内永远是图片、不露背景。
     """
     im = Image.open(path).convert("RGB")
-    scale = max(w / im.width, h / im.height) * max(1.0, float(zoom))
-    nw, nh = max(w, int(im.width * scale + 0.5)), max(h, int(im.height * scale + 0.5))
+    fh = h * 0.75                                   # 3:4 可见区高度
+    scale = max(w / im.width, fh / im.height) * max(1.0, float(zoom))
+    nw = max(w, int(im.width * scale + 0.5))
+    nh = max(int(round(fh)), int(im.height * scale + 0.5))
     im = im.resize((nw, nh), Image.LANCZOS)
     f = focus or {}
-    fx = float(f.get("x", 0.5))
-    fy = float(f.get("y", 0.45))
-    pd = float(f.get("dx", 0) or 0)
-    pe = float(f.get("dy", 0) or 0)
-    x = int(max(0, min(nw - w, fx * (nw - w)))) - int(round(pd * w))
-    y = int(max(0, min(nh - h, fy * (nh - h)))) - int(round(pe * h))
-    return im, x, y, nw, nh
+    fx = min(1.0, max(0.0, float(f.get("x", 0.5))))
+    fy = min(1.0, max(0.0, float(f.get("y", 0.5))))
+    ox = -fx * (nw - w)                             # 左贴框左(0) ↔ 右贴框右(w-nw)
+    oy = h * 0.125 - fy * (nh - fh)                 # 顶贴框顶(h*0.125) ↔ 底贴框底
+    return im, ox, oy, nw, nh
 
 
 def _backdrop_from(im, w, h):
@@ -176,12 +178,13 @@ def _backdrop_from(im, w, h):
 
 
 def fit_image(path, w=W, h=H, focus=None, zoom=1.0):
-    """导出用的整底图：原图按缩放/平移摆放，露出的边缘用模糊背景补齐"""
-    im, x, y, nw, nh = _scaled_cover(path, w, h, focus, zoom)
-    if 0 <= x <= nw - w and 0 <= y <= nh - h:
-        return im.crop((x, y, x + w, y + h))
+    """整底图：原图按 3:4 画框规则摆放，框外（上下）露出的部分用模糊背景补齐"""
+    im, ox, oy, nw, nh = _scaled_cover(path, w, h, focus, zoom)
+    ox, oy = int(round(ox)), int(round(oy))
+    if ox <= 0 and oy <= 0 and ox + nw >= w and oy + nh >= h:
+        return im.crop((-ox, -oy, -ox + w, -oy + h))
     canvas = _backdrop_from(im, w, h)
-    canvas.paste(im, (-x, -y))
+    canvas.paste(im, (ox, oy))
     return canvas
 
 
@@ -410,9 +413,9 @@ def render_photo(conf=None, scale=1.0):
         raise ValueError("还没选封面图")
     w, h = max(1, int(round(W * scale))), max(1, int(round(H * scale)))
     path = resolve_source(c["image"], c.get("src_ts", 0.3))
-    im, x, y, nw, nh = _scaled_cover(path, w, h, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
+    im, ox, oy, nw, nh = _scaled_cover(path, w, h, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
     layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    layer.paste(im, (-x, -y))
+    layer.paste(im, (int(round(ox)), int(round(oy))))
     s = c.get("scrim") or {}
     if s.get("on", True):
         mask = _scrim_mask(w, h, s.get("alpha", 0.72), s.get("start", 0.40))
