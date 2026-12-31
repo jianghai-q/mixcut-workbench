@@ -413,9 +413,9 @@ audio{flex:1;min-width:220px;height:34px}
   padding:0 6px;border-radius:4px;background:rgba(15,23,42,.72);color:#fff;letter-spacing:.3px}
 .chits{position:absolute;inset:0;pointer-events:none;z-index:4}
 .cguides{position:absolute;inset:0;pointer-events:none;z-index:6}
-.cg{position:absolute;background:#f472b6;box-shadow:0 0 0 1px rgba(244,114,182,.25)}
-.cg.v{top:0;bottom:0;width:1px}
-.cg.h{left:0;right:0;height:1px}
+.cg{position:absolute;background:#f472b6;box-shadow:0 0 0 1px rgba(244,114,182,.4)}
+.cg.v{top:0;bottom:0;width:2px;margin-left:-1px}
+.cg.h{left:0;right:0;height:2px;margin-top:-1px}
 .chit{
   position:absolute;border:1px dashed transparent;border-radius:6px;cursor:move;
   transform:translate(-50%,-50%);touch-action:none;pointer-events:auto;
@@ -870,6 +870,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
         <button class="gen" id="coverExport">保存封面</button>
         <button class="sbtn" id="coverDownload">导出 PNG</button>
         <button class="sbtn" id="coverPick">换素材</button>
+        <button class="sbtn" id="coverCenter" title="底图回到铺满居中（也可以双击预览）">居中还原</button>
         <span class="shot-stat" id="coverStat">选一张素材，改文案，右边调参数</span>
       </div>
       <div class="cbody">
@@ -3539,8 +3540,24 @@ frameEl.addEventListener("pointerdown", (ev) => {
 });
 frameEl.addEventListener("pointermove", (ev) => {
   if (!imgDrag) return;
-  coverView.dx = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dx0 + (ev.clientX - imgDrag.x0) / imgDrag.w));
-  coverView.dy = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dy0 + (ev.clientY - imgDrag.y0) / imgDrag.h));
+  let nx = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dx0 + (ev.clientX - imgDrag.x0) / imgDrag.w));
+  let ny = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dy0 + (ev.clientY - imgDrag.y0) / imgDrag.h));
+  // 图片中心靠近画框中心时吸附，并显示十字参考线（画布 1080×1920，阈值约 16px）
+  const b = coverBaseSize();
+  let gx = null, gy = null;
+  if (b) {
+    const z = coverView.zoom, nw = b.nw0 * z, nh = b.nh0 * z;
+    const sx = Math.max(0, nw - CV_W), sy = Math.max(0, nh - CV_H);
+    const baseX = coverView.x * sx, baseY = coverView.y * sy;
+    const TH = 16;
+    const cx = -(baseX - nx * CV_W) + nw / 2;      // 图片中心在画布里的 x
+    const cy = -(baseY - ny * CV_H) + nh / 2;
+    if (Math.abs(cx - CV_W / 2) < TH) { nx = (baseX - (nw / 2 - CV_W / 2)) / CV_W; gx = 50; }
+    if (Math.abs(cy - CV_H / 2) < TH) { ny = (baseY - (nh / 2 - CV_H / 2)) / CV_H; gy = 50; }
+  }
+  paintGuides(gx !== null ? [gx] : [], gy !== null ? [gy] : []);
+  coverView.dx = Math.max(-PAN_MAX, Math.min(PAN_MAX, nx));
+  coverView.dy = Math.max(-PAN_MAX, Math.min(PAN_MAX, ny));
   applyView();
 });
 ["pointerup", "pointercancel"].forEach(t =>
@@ -3548,6 +3565,7 @@ frameEl.addEventListener("pointermove", (ev) => {
     if (!imgDrag) return;
     frameEl.classList.remove("panning");
     imgDrag = null;
+    paintGuides([], []);
   }));
 
 /* 滚轮缩放：以鼠标位置为中心，即时生效（纯本地 GPU 变换，不发请求） */
@@ -3562,12 +3580,17 @@ frameEl.addEventListener("wheel", (ev) => {
   applyView();
 }, { passive: false });
 
-/* 双击预览：还原为铺满居中（100%） */
-frameEl.addEventListener("dblclick", (ev) => {
-  if (ev.target.closest(".chit") || !coverConf || !coverConf.image) return;
+/* 双击预览 / 点「居中还原」：铺满居中（100%、位移归零） */
+function coverResetView() {
+  if (!coverConf || !coverConf.image) return;
   resetCoverView();
   applyView();
+}
+frameEl.addEventListener("dblclick", (ev) => {
+  if (ev.target.closest(".chit")) return;
+  coverResetView();
 });
+document.getElementById("coverCenter").addEventListener("click", coverResetView);
 window.addEventListener("resize", applyView);
 
 document.getElementById("crBtns").addEventListener("click", (e) => {
