@@ -384,17 +384,16 @@ audio{flex:1;min-width:220px;height:34px}
   border-radius:12px;background:#0b1220;display:block;justify-self:center;
   user-select:none;-webkit-user-drag:none;
 }
-/* 预览分三层：模糊底衬 → 底图（拖动/缩放时只动它）→ 文字层（静止） */
-.cstage{position:relative;z-index:0;justify-self:center;max-width:100%;line-height:0;overflow:hidden;border-radius:12px}
-.cstage .cblur{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;background:#0b1220}
-#coverPreview{position:relative;z-index:1;transform-origin:center center;will-change:transform}
+/* 剪映式封面编辑：源图直接放进 9:16 画框，用 GPU transform 拖拽/缩放，画面始终铺满画框 */
+.cstage{position:relative;z-index:0;justify-self:center;max-width:100%;line-height:0;overflow:hidden;border-radius:12px;background:#0b1220}
+.cstage .cpreview{visibility:hidden}            /* 只负责撑出 9:16 尺寸 */
+.cplane{position:absolute;inset:0;overflow:hidden;z-index:1}
+.csrc{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none;user-select:none;-webkit-user-drag:none;max-width:none}
+.cscrim{position:absolute;inset:0;z-index:2;pointer-events:none}
 .cover-ov{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;user-select:none}
 /* 还没选素材时留一块同比例的占位，避免页面看着是空的 */
-.cframe.noimg .cstage{
-  height:calc(100vh - 200px);max-height:calc(100vh - 200px);
-  border:1px dashed #334155;width:calc((100vh - 200px) * 9 / 16);
-}
-.cframe.noimg .cblur,.cframe.noimg .cover-ov,.cframe.noimg .cratio{display:none}
+.cframe.noimg .cstage{border:1px dashed #334155;background:none}
+.cframe.noimg .cplane,.cframe.noimg .cscrim,.cframe.noimg .cover-ov,.cframe.noimg .cratio{display:none}
 /* 预览上的拖动层：三个文字元素各一个框 */
 .cframe{position:relative;justify-self:center;max-width:100%;line-height:0;cursor:grab}
 .cframe.panning{cursor:grabbing}
@@ -873,8 +872,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <div class="cbody">
         <div class="cframe noimg" id="coverFrame">
           <div class="cstage">
-            <img id="coverBgBlur" class="cblur" alt="" aria-hidden="true">
-            <img id="coverPreview" class="cpreview" alt="封面预览" draggable="false">
+            <img id="coverSizer" class="cpreview" alt="" aria-hidden="true"
+                 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1080' height='1920' viewBox='0 0 9 16'/%3E">
+            <div class="cplane" id="coverPlane">
+              <img id="coverPreview" class="csrc" alt="封面预览" draggable="false">
+            </div>
+            <div class="cscrim" id="coverScrim"></div>
             <img id="coverOverlay" class="cover-ov" alt="" draggable="false">
           </div>
           <div class="cratio" id="coverRatio"><i></i><em>3:4 可见区</em></div>
@@ -3013,11 +3016,11 @@ setInterval(() => {
 /* ---------- 封面 ---------- */
 let coverConf = null, coverImages = [], coverTimer = null, cpKind = "all", cpKw = "";
 let coverExported = false;
-/* 底图视图：coverView 是想要的（拖动/滚轮实时改），renderedView 是当前底图已渲染的状态；
-   两者之差用 CSS transform 即时表现，停手后再让服务端按 coverView 重出一次底图 */
-let coverView = { fx: 0.5, fy: 0.45, zoom: 1, dx: 0, dy: 0 };
-let renderedView = { zoom: 1, dx: 0, dy: 0 };
-let viewTimer = null, bgSeq = 0, ovSeq = 0;
+/* 剪映式视图：focus.x/y 是裁切窗在可拖范围里的比例（0–1），zoom 1–3 倍；
+   全部本地即时生效，只在导出/保存封面时交给服务端按同样参数出全尺寸成图 */
+const CV_W = 1080, CV_H = 1920;
+let coverView = { x: 0.5, y: 0.45, zoom: 1 };
+let ovSeq = 0;
 
 let coverBoxes = null;
 const COVER_TEXT_ID = { Title: "cTitle", Sub: "cSub", Badge: "cBadge" };
@@ -3037,7 +3040,10 @@ async function loadCover() {
   paintCover(d.conf);
   if (d.conf.image) refreshCover();
   else {
-    ["coverPreview", "coverBgBlur", "coverOverlay"].forEach(id => document.getElementById(id).removeAttribute("src"));
+    const cv = document.getElementById("coverPreview");
+    cv.removeAttribute("src");
+    cv.dataset.key = "";
+    document.getElementById("coverOverlay").removeAttribute("src");
     document.getElementById("coverFrame").classList.add("noimg");
     document.getElementById("coverHits").innerHTML = "";
     document.getElementById("coverStat").textContent = "先点「换素材」选一张图";
@@ -3087,15 +3093,15 @@ function paintCover(c) {
   const cLabel = ci ? ci.name : (c.image || "");
   document.getElementById("coverPick2").textContent = cLabel ? (cLabel.length > 22 ? cLabel.slice(0, 20) + "…" : cLabel) : "选择 ›";
   const f = c.focus || {};
-  coverView = { fx: f.x == null ? 0.5 : +f.x, fy: f.y == null ? 0.45 : +f.y,
-                zoom: Math.max(1, +f.zoom || 1), dx: +f.dx || 0, dy: +f.dy || 0 };
-  renderedView = { zoom: coverView.zoom, dx: coverView.dx, dy: coverView.dy };
-  document.getElementById("coverPreview").style.transform = "";
+  coverView = { x: f.x == null ? 0.5 : Math.max(0, Math.min(1, +f.x)),
+                y: f.y == null ? 0.45 : Math.max(0, Math.min(1, +f.y)),
+                zoom: Math.max(1, Math.min(3, +f.zoom || 1)) };
   paintEl("Title", c.title || {});
   paintEl("Sub", c.subtitle || {});
   paintEl("Badge", c.badge || {});
   setRange("cScrim", Math.round(((c.scrim || {}).alpha || 0) * 100));
   setRange("cScrimStart", Math.round(((c.scrim || {}).start || 0) * 100));
+  if (c.image) loadCoverSource();
 }
 
 function collectEl(p, key) {
@@ -3127,8 +3133,7 @@ function collectCover() {
   return {
     image: old.image || "",
     src_ts: old.src_ts || 0.3,
-    focus: { x: coverView.fx, y: coverView.fy, zoom: coverView.zoom,
-             dx: coverView.dx, dy: coverView.dy },
+    focus: { x: coverView.x, y: coverView.y, zoom: coverView.zoom, dx: 0, dy: 0 },
     title: collectEl("Title", "title"),
     subtitle: collectEl("Sub", "subtitle"),
     badge: badge,
@@ -3161,55 +3166,94 @@ function paintHits() {
   }).join("");
 }
 
-function applyLiveTransform() {
+function coverBaseSize() {
   const img = document.getElementById("coverPreview");
-  const tx = (coverView.dx - renderedView.dx) * img.clientWidth;
-  const ty = (coverView.dy - renderedView.dy) * img.clientHeight;
-  const sc = coverView.zoom / renderedView.zoom;
-  img.style.transform = (Math.abs(tx) > 0.05 || Math.abs(ty) > 0.05 || Math.abs(sc - 1) > 0.001)
-    ? `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${sc.toFixed(4)})` : "";
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  if (!iw || !ih) return null;
+  const base = Math.max(CV_W / iw, CV_H / ih);      // 铺满画框的基准缩放（zoom=1）
+  return { nw0: iw * base, nh0: ih * base };
 }
 
-function coverStatText(conf) {
-  const ci = (coverImages || []).find(x => x.id === conf.image);
-  return `9:16 · 1080×1920 · ${ci ? ci.name : "已生成"} · 拖底图移动 · 滚轮缩放 · 拖文字改位置`;
-}
-
-function setBlobImg(id, blob) {
-  const el = document.getElementById(id);
-  if (el.dataset.u) URL.revokeObjectURL(el.dataset.u);
-  const u = URL.createObjectURL(blob);
-  el.dataset.u = u;
-  el.src = u;
-}
-
-async function refreshBg() {
-  const conf = collectCover();
+function updateCoverStat() {
+  const conf = coverConf || {};
   if (!conf.image) return;
-  coverConf = { ...coverConf, ...conf };
-  const snap = { zoom: coverView.zoom, dx: coverView.dx, dy: coverView.dy };
-  const my = ++bgSeq;
-  const body = JSON.stringify({ conf });
-  const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body };
-  try {
-    const [rp, rb] = await Promise.all([
-      fetch("/api/cover/photo", opts),        // 原图层（透明 PNG，只随拖动/缩放变）
-      fetch("/api/cover/backdrop", opts)      // 模糊背景（JPEG，不随平移/缩放变）
-    ]);
-    if (!rp.ok) {
-      const e = await rp.json().catch(() => ({}));
-      document.getElementById("coverStat").innerHTML = `<span class="warn">${esc(e.msg || "渲染失败")}</span>`;
-      return;
-    }
-    const [bp, bb] = await Promise.all([rp.blob(), rb.ok ? rb.blob() : Promise.resolve(null)]);
-    if (my !== bgSeq) return;          // 已有更新的请求，丢弃旧结果
-    setBlobImg("coverPreview", bp);
-    if (bb) setBlobImg("coverBgBlur", bb);
+  const ci = (coverImages || []).find(x => x.id === conf.image);
+  document.getElementById("coverStat").textContent =
+    `9:16 · 1080×1920 · ${ci ? ci.name : "已生成"} · 缩放 ${Math.round(coverView.zoom * 100)}% · 拖底图移动 · 滚轮缩放 · 双击还原`;
+}
+
+/* 把视图落到 CSS：源图按 zoom=1 的铺满尺寸排版，zoom 用 scale、位置用 translate（GPU，60fps） */
+function applyView() {
+  const img = document.getElementById("coverPreview");
+  const plane = document.getElementById("coverPlane");
+  const b = coverBaseSize();
+  if (!b) return;
+  const S = plane.clientWidth;
+  if (!S) return;
+  const k = S / CV_W;                               // 画布像素 → 显示像素
+  const z = coverView.zoom;
+  const slackX = Math.max(0, b.nw0 * z - CV_W);
+  const slackY = Math.max(0, b.nh0 * z - CV_H);
+  img.style.width = (b.nw0 / CV_W * 100).toFixed(4) + "%";
+  img.style.height = (b.nh0 / CV_H * 100).toFixed(4) + "%";
+  img.style.transform =
+    `translate3d(${(-coverView.x * slackX * k).toFixed(2)}px, ${(-coverView.y * slackY * k).toFixed(2)}px, 0) scale(${z})`;
+  updateCoverStat();
+}
+
+/* 以鼠标点为中心缩放：光标下的那个画面点在缩放后保持不动 */
+function zoomAt(cx, cy, factor) {
+  const b = coverBaseSize();
+  if (!b) return;
+  const z0 = coverView.zoom;
+  const z1 = Math.max(1, Math.min(3, +(z0 * factor).toFixed(4)));
+  if (z1 === z0) return;
+  const sx0 = Math.max(0, b.nw0 * z0 - CV_W), sy0 = Math.max(0, b.nh0 * z0 - CV_H);
+  const u = (coverView.x * sx0 + cx) / (b.nw0 * z0);   // 光标下对应的图像内容位置（0..1）
+  const v = (coverView.y * sy0 + cy) / (b.nh0 * z0);
+  const sx1 = Math.max(0, b.nw0 * z1 - CV_W), sy1 = Math.max(0, b.nh0 * z1 - CV_H);
+  coverView.zoom = z1;
+  coverView.x = sx1 > 0 ? Math.max(0, Math.min(1, (u * b.nw0 * z1 - cx) / sx1)) : 0.5;
+  coverView.y = sy1 > 0 ? Math.max(0, Math.min(1, (v * b.nh0 * z1 - cy) / sy1)) : 0.45;
+}
+
+function resetCoverView() {
+  coverView = { x: 0.5, y: 0.45, zoom: 1 };
+}
+
+/* 压暗：和 cover.py 的 apply_scrim 同一公式，用多段渐变近似 */
+function paintScrim() {
+  const el = document.getElementById("coverScrim");
+  const sl = document.getElementById("cScrim"), st = document.getElementById("cScrimStart");
+  const alpha = sl ? +sl.value / 100 : 0.72;
+  const start = st ? +st.value / 100 : 0.40;
+  const stops = [];
+  const N = 12;
+  for (let i = 0; i <= N; i++) {
+    const y = i / N;
+    let t = (y - start) / Math.max(0.01, 1 - start);
+    t = Math.pow(Math.max(0, Math.min(1, t)), 1.25);
+    stops.push(`rgba(0,0,0,${(alpha * t).toFixed(4)}) ${(y * 100).toFixed(1)}%`);
+  }
+  el.style.background = `linear-gradient(to bottom, ${stops.join(",")})`;
+}
+
+/* 源图：图片素材直接用原图，视频素材用抽出来的那一帧（浏览器的 GPU 缩放比服务端重渲染快得多） */
+function loadCoverSource() {
+  const conf = coverConf || {};
+  const img = document.getElementById("coverPreview");
+  if (!conf.image) return;
+  const key = conf.image + "|" + (conf.src_ts || 0.3);
+  if (img.dataset.key === key && img.src) return;
+  img.dataset.key = key;
+  img.onload = () => {
     document.getElementById("coverFrame").classList.remove("noimg");
-    renderedView = snap;
-    applyLiveTransform();              // 请求期间若又动过，保留剩余偏差
-    document.getElementById("coverStat").textContent = coverStatText(conf);
-  } catch (e) { /* 忽略 */ }
+    applyView();
+  };
+  img.onerror = () => {
+    document.getElementById("coverStat").innerHTML = `<span class="warn">源图加载失败</span>`;
+  };
+  img.src = `/api/cover/source?image=${encodeURIComponent(conf.image)}&ts=${conf.src_ts || 0.3}&t=${Date.now()}`;
 }
 
 async function refreshText() {
@@ -3235,23 +3279,10 @@ async function refreshText() {
 async function refreshCover() {
   const conf = collectCover();
   if (!conf.image) return;
-  await Promise.all([refreshBg(), refreshText()]);
+  coverConf = { ...coverConf, ...conf };
+  paintScrim();
+  await refreshText();
   loadCoverBoxes();
-}
-
-/* 拖动/滚轮停手后，按当前 coverView 让服务端出一次底图 */
-function finalizeView() {
-  clearTimeout(viewTimer);
-  if (coverView.dx === renderedView.dx && coverView.dy === renderedView.dy &&
-      coverView.zoom === renderedView.zoom) return;
-  refreshBg();
-}
-
-/* 换底图后视图归零（居中、100%、不偏移） */
-function resetCoverView() {
-  coverView = { fx: 0.5, fy: 0.45, zoom: 1, dx: 0, dy: 0 };
-  renderedView = { zoom: 1, dx: 0, dy: 0 };
-  document.getElementById("coverPreview").style.transform = "";
 }
 
 function onCoverInput() {
@@ -3357,7 +3388,7 @@ document.getElementById("coverHits").addEventListener("pointerdown", (ev) => {
   const el = h.dataset.el;
   if (!coverConf[el]) return;
   ev.preventDefault();
-  const r = document.getElementById("coverPreview").getBoundingClientRect();
+  const r = document.querySelector(".cstage").getBoundingClientRect();
   if (!r.width) return;
   const pos = coverConf[el].pos || (coverConf[el].pos = { x: 50, y: 80 });
   chDrag = { el, r, x0: ev.clientX, y0: ev.clientY, px: pos.x, py: pos.y };
@@ -3473,45 +3504,58 @@ document.getElementById("crOn").addEventListener("change", (e) => {
   paintRatio();
 });
 
-/* 拖底图：本地即时平移（60fps，不发请求），松手后让服务端按新位置出一次底图 */
+/* 剪映式拖底图：画面始终铺满画框，拖到边就停（不会露出空白/模糊条）；
+   未放大的方向先滚轮放大就有余量可拖 */
 let imgDrag = null;
-const PAN_MAX = 0.75;
 const frameEl = document.querySelector(".cframe");
 frameEl.addEventListener("pointerdown", (ev) => {
   if (ev.target.closest(".chit")) return;        // 拖的是文字框，交给文字拖动
   if (!coverConf || !coverConf.image) return;
-  const r = document.getElementById("coverPreview").getBoundingClientRect();
+  const r = document.querySelector(".cstage").getBoundingClientRect();
   if (!r.width || !r.height) return;
   ev.preventDefault();          // 阻止浏览器启动图片原生拖拽
-  imgDrag = { x0: ev.clientX, y0: ev.clientY, dx0: coverView.dx, dy0: coverView.dy,
-              w: r.width, h: r.height };
+  imgDrag = { x0: ev.clientX, y0: ev.clientY, vx: coverView.x, vy: coverView.y, w: r.width };
   frameEl.classList.add("panning");
   try { frameEl.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
 });
 frameEl.addEventListener("pointermove", (ev) => {
   if (!imgDrag) return;
-  coverView.dx = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dx0 + (ev.clientX - imgDrag.x0) / imgDrag.w));
-  coverView.dy = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dy0 + (ev.clientY - imgDrag.y0) / imgDrag.h));
-  applyLiveTransform();
+  const b = coverBaseSize();
+  if (!b) return;
+  const z = coverView.zoom;
+  const sx = Math.max(0, b.nw0 * z - CV_W), sy = Math.max(0, b.nh0 * z - CV_H);
+  const k = imgDrag.w / CV_W;                    // 显示像素 / 画布像素
+  const dxc = (ev.clientX - imgDrag.x0) / k, dyc = (ev.clientY - imgDrag.y0) / k;
+  if (sx > 0) coverView.x = Math.max(0, Math.min(1, imgDrag.vx - dxc / sx));
+  if (sy > 0) coverView.y = Math.max(0, Math.min(1, imgDrag.vy - dyc / sy));
+  applyView();
 });
 ["pointerup", "pointercancel"].forEach(t =>
   frameEl.addEventListener(t, () => {
     if (!imgDrag) return;
     frameEl.classList.remove("panning");
     imgDrag = null;
-    finalizeView();
   }));
 
-/* 滚轮缩放：本地即时缩放，停手 180ms 后让服务端按新缩放重出底图 */
+/* 滚轮缩放：以鼠标位置为中心，即时生效（纯本地 GPU 变换，不发请求） */
 frameEl.addEventListener("wheel", (ev) => {
   if (!coverConf || !coverConf.image) return;
   ev.preventDefault();
-  const f = Math.exp(-ev.deltaY * 0.0015);      // 一格约 ±15%，触控板小步平滑
-  coverView.zoom = Math.max(1, Math.min(3, +(coverView.zoom * f).toFixed(3)));
-  applyLiveTransform();
-  clearTimeout(viewTimer);
-  viewTimer = setTimeout(finalizeView, 180);
+  const r = document.querySelector(".cstage").getBoundingClientRect();
+  if (!r.width) return;
+  const cx = (ev.clientX - r.left) / r.width * CV_W;
+  const cy = (ev.clientY - r.top) / r.height * CV_H;
+  zoomAt(cx, cy, Math.exp(-ev.deltaY * 0.0015));  // 一格约 ±15%，触控板小步平滑
+  applyView();
 }, { passive: false });
+
+/* 双击预览：还原为铺满居中（100%） */
+frameEl.addEventListener("dblclick", (ev) => {
+  if (ev.target.closest(".chit") || !coverConf || !coverConf.image) return;
+  resetCoverView();
+  applyView();
+});
+window.addEventListener("resize", applyView);
 
 document.getElementById("crBtns").addEventListener("click", (e) => {
   const b = e.target.closest("[data-cr]");

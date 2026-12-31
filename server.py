@@ -1040,6 +1040,26 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/subtitle/style":
             import subimg
             self._json({"style": subimg.load_style(), "fonts": list(subimg.FONTS)})
+        elif p == "/api/cover/source":
+            # 封面源图：图片素材给原图、视频素材给抽出的那一帧；浏览器本地做剪映式拖拽/缩放
+            qs = parse_qs(urlparse(self.path).query)
+            img = (qs.get("image") or [""])[0]
+            try:
+                ts = float((qs.get("ts") or ["0.3"])[0] or 0.3)
+            except ValueError:
+                ts = 0.3
+            import cover
+            try:
+                fp = cover.resolve_source(img, ts)
+                with open(fp, "rb") as f:
+                    data = f.read()
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+                return
+            ext = os.path.splitext(fp)[1].lower()
+            ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                     ".webp": "image/webp", ".bmp": "image/bmp", ".gif": "image/gif"}.get(ext, "application/octet-stream")
+            self._send(200, data, ctype)
         elif p == "/api/cover/config":
             import cover
             items = SCAN.get("items") or []
