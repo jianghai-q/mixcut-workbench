@@ -57,22 +57,26 @@ Windows 也可以直接双击 `启动工作台.bat`：它优先用装了依赖�
 - **项目** = 一条片子，绑定一个库；同一个库可以出多条片，不用重复扫描和写描述
 - 顶栏「＋ 新建库」可建空库，或复制现有库的词表；切库后 4/5/6 页只显示该库的内容
 - 标签固定五个维度：场景、主体、动作、景别、质量。词表按库独立，在素材描述页的「标签词表」里增删
-- 素材描述页支持搜索（只搜 what 和标签，不搜文件名）、五维筛选、分页加载
+- 素材描述页支持搜索（文件名 / what / 标签）、五维筛选、分页加载
 - 换素材弹窗按当前画面的 `scene / clue` 抽关键词推荐，并标出「本片用过 N 次」
 - AI 写标签时只能选词表里的词，词表外的会记为待确认，不会污染筛选
 
 ## MCP
 
-`mcp_server.py` 是标准 MCP 服务，暴露 6 个工具：
+`mcp_server.py` 是标准 MCP 服务，暴露 8 个工具：
 
 | 工具 | 作用 |
 |---|---|
 | `read_workbench` | 读文案与逐句表 |
 | `fill_scenes` | 批量写每句的画面内容与素材线索 |
 | `read_media` | 列出素材与四宫格缩略图路径，`only_missing` 只取未写的 |
-| `write_media_desc` | 写素材描述 `{name, what, fit, note, tags}`，tags 受当前库词表约束 |
-| `read_shots` | 读分镜表与素材索引 |
+| `write_media_desc` | 写素材描述 `{id, what, fit, note, tags}`，tags 受当前库词表约束 |
+| `read_shots` | 读分镜表与素材索引；`only_shot=n` 只看单个画面（不附索引） |
 | `fill_shots` | 给分镜配素材 `{n, media, src_in, note, trans}` |
+| `search_media` | 按场景描述纯词级召回素材（返回 id / what / 四帧拼图路径），供 agent 看图筛选 |
+| `set_shot_candidates` | 把筛选出的候选写进某画面；用户在工作台「更换素材」顶部「AI 候选」里点选 |
+
+换素材时直接对 agent 说，例如「分镜 5 换成孩子们围在一起做木工的场景」：agent 会 `search_media` 多轮换词召回、看四帧拼图挑 3–6 条，再 `set_shot_candidates` 写入；分镜表该画面出现「有候选 N」，点「更换素材」顶部即可点选替换。
 
 配置示例（Claude Desktop `claude_desktop_config.json`，WorkBuddy 写 `~/.workbuddy/mcp.json`）：
 

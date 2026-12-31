@@ -1,5 +1,15 @@
 # 变更记录
 
+## 0.9.0 · 2026-12-31
+
+### 换素材交给 agent：AI 候选
+- 工作流：对 agent 说「分镜 5 换成孩子们围在一起做木工的场景」→ agent 用 `search_media` 召回并看图筛选 → `set_shot_candidates` 写入候选 → 工作台分镜 5 的「更换素材」弹窗顶部出现「AI 候选」卡片（缩略图 / what / 推荐理由），点卡片直接换上
+- MCP 新增 `search_media(query, limit, kind, skip_used)`：纯词级召回（分词 + 命中计数，零依赖不联网），返回 id、what/fit、本片用过次数、四帧拼图路径，让 agent 看图和换词多搜几轮
+- MCP 新增 `set_shot_candidates(n, items, query)`：写/清某画面的候选（最多 8 条，带理由）
+- `read_shots` 新增 `only_shot=n`（只看单个画面，不附全量素材索引）；`fill_shots` 配上素材后自动清候选
+- 服务端新增 `GET /api/shots/candidates`；`/api/shots/update` 换了素材自动清该画面候选
+- 分镜表行显示「有候选 N」标记，画面详情提示候选数量；重排/拆分合并分镜时候选随重建丢弃
+
 ## 0.8.4 · 2026-12-18
 
 ### 封面导出结果可见化
