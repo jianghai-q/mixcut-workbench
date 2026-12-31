@@ -877,6 +877,29 @@ class H(BaseHTTPRequestHandler):
             if d.get("items"):
                 refresh_shot_checks(d)   # 规则可能改过，读的时候重算一遍，别拿旧统计
             self._json(d)
+        elif p == "/api/shots/candidates":
+            qs = parse_qs(urlparse(self.path).query)
+            try:
+                cn = int((qs.get("n") or ["0"])[0])
+            except ValueError:
+                cn = 0
+            shot = next((x for x in (read_shots().get("items") or []) if x.get("n") == cn), None)
+            if not shot:
+                self._json({"ok": False, "msg": "找不到画面"}, 404)
+                return
+            rows, _, _ = desc_rows()
+            by_id = {r["id"]: r for r in rows}
+            use = _use_count()
+            items = []
+            for c in shot.get("candidates") or []:
+                row = by_id.get(c.get("id"))
+                if not row:              # 素材已删/已移除库，跳过
+                    continue
+                it = dict(row)
+                it["use"] = use.get(row["id"], 0)
+                it["reason"] = c.get("reason") or ""
+                items.append(it)
+            self._json({"ok": True, "query": shot.get("cand_query") or "", "items": items})
         elif p == "/api/semantic":
             self._json({"index": media.load_index()})
         elif p.startswith("/sheets/"):
@@ -1327,6 +1350,9 @@ class H(BaseHTTPRequestHandler):
             for k, v in (body.get("patch") or {}).items():
                 if k in ("media", "src_in", "src_out", "trans", "black", "note", "dur"):
                     s[k] = v
+                    if k == "media":          # 换了素材，旧的 AI 候选使命完成
+                        s.pop("candidates", None)
+                        s.pop("cand_query", None)
             refresh_shot_checks(data)
             write_shots(data)
             self._json({"ok": True, **data})

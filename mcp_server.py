@@ -180,15 +180,20 @@ TOOLS = [
         "description": (
             "读分镜表：每个画面的文案、画面内容、当前素材、已有的硬规则问题，"
             "并在末尾附上全部素材的语义索引（what=拍的是什么，fit=能配什么文案）。"
-            "配素材之前先调它。"
+            "配素材之前先调它。\n"
+            "只想看某一个画面时传 only_shot=n：只返回该画面，且不附素材索引（素材多时省上下文）。"
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "include_media": {
                     "type": "boolean",
-                    "description": "是否附上素材索引，默认 true",
-                }
+                    "description": "是否附上素材索引，默认 true；传了 only_shot 时不生效",
+                },
+                "only_shot": {
+                    "type": "integer",
+                    "description": "只看这个序号的画面（可选）；传了就不附素材索引",
+                },
             },
             "additionalProperties": False,
         },
@@ -227,6 +232,64 @@ TOOLS = [
                 }
             },
             "required": ["items"],
+        },
+    },
+    {
+        "name": "search_media",
+        "description": (
+            "按用户的场景描述在素材库里做字面召回（分词 + 命中计数，不做语义理解）。\n"
+            "用途：用户说某个画面素材不好、想换成「孩子们围在一起做木工」这类场景时，先调它找候选。\n"
+            "返回：相关度最高的若干条素材（id、名称、时长横竖、what/fit、本片用过次数、四帧拼图绝对路径）。\n"
+            "注意：\n"
+            "- 这是纯词级匹配，不懂同义：「小朋友」搜不到「孩子」。一条都没命中或不够贴切时，"
+            "换同义词/拆短词再搜几轮（如「围坐」「手工」「儿童 木工」）。\n"
+            "- 返回的「命中」词告诉你为什么会召回它；一定要看图（四帧拼图）再挑，别只看 what。\n"
+            "- 挑出 3–6 条最符合用户要求的，用 set_shot_candidates 写到对应画面，让用户在工作台弹窗里点选。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "用户原话或场景描述，例如「孩子们围在一起做木工」"},
+                "limit": {"type": "integer", "description": "最多返回几条，默认 20（1–40）"},
+                "kind": {"type": "string", "enum": ["all", "video", "image"],
+                         "description": "只找某一类素材，默认 all"},
+                "skip_used": {"type": "boolean",
+                              "description": "true 时排除本片已经用过的素材，默认 false"},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "set_shot_candidates",
+        "description": (
+            "把筛选出的候选素材写到某个画面的「AI 候选」里，用户到工作台分镜页点该画面的「更换素材」，"
+            "弹窗顶部就会出现这些候选卡片（带四帧图、what 和 reason），点卡片即替换。\n"
+            "items 每项 {id, reason}：id 用 search_media 返回的 [id=…]；reason 写一句为什么推荐它（十五字左右，"
+            "例如「人数最多、动作最全，最贴合围在一起」）。\n"
+            "最多 8 条；传空数组 = 清空该画面的候选；会覆盖上一次写的候选。\n"
+            "典型流程：用户说「分镜 5 换成 XX 场景」→ search_media 搜（可多轮换词）→ 看图挑 3–6 条 → "
+            "调本工具写候选 → 回复用户去工作台分镜 5 的「更换素材」里点选。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "n": {"type": "integer", "description": "画面序号"},
+                "query": {"type": "string", "description": "用户要求的场景描述（显示在候选区标题上），可选"},
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string", "description": "素材 id（search_media 返回的 [id=…]）"},
+                            "reason": {"type": "string", "description": "推荐理由，一句话"},
+                        },
+                        "required": ["id"],
+                    },
+                },
+            },
+            "required": ["n", "items"],
+            "additionalProperties": False,
         },
     },
 ]
@@ -444,23 +507,39 @@ def call_tool(name, args):
     if name == "write_media_desc":
         return write_media_desc(args.get("items") or [])
     if name == "read_shots":
-        return read_shots(bool(args.get("include_media", True)))
+        return read_shots(bool(args.get("include_media", True)), int(args.get("only_shot") or 0))
     if name == "fill_shots":
         return fill_shots(args.get("items") or [])
+    if name == "search_media":
+        return search_media(args.get("query") or "", int(args.get("limit") or 20),
+                            args.get("kind") or "all", bool(args.get("skip_used")))
+    if name == "set_shot_candidates":
+        return set_shot_candidates(int(args.get("n") or 0), args.get("items") or [],
+                                   args.get("query") or "")
     raise ValueError("未知工具：%s" % name)
 
 # ---------- 文案层 ----------
 
-def read_shots(include_media=True):
+def read_shots(include_media=True, only_shot=0):
     d = load_json(SHOTS, {})
     items = d.get("items") or []
     if not items:
         return "还没有分镜。请先在工作台点「生成分镜」。"
+    only_shot = int(only_shot or 0)
+    total_n = len(items)
+    if only_shot:
+        items = [x for x in items if x.get("n") == only_shot]
+        if not items:
+            return "找不到画面 %d（分镜表里没有这个序号）" % only_shot
+        include_media = False
     st = d.get("stats") or {}
     prob = d.get("problems") or {}
     mm = {x["id"]: x for x in media_list("all")}
-    out = ["【分镜表】%d 个画面，总长 %s 秒，其中黑镜 %s 个、图片 %s 个"
-           % (len(items), st.get("total_dur", "?"), st.get("black", "?"), st.get("images", 0)), ""]
+    if only_shot:
+        out = ["【分镜表 · 只看画面 %d】共 %d 个画面（总长 %s 秒）" % (only_shot, total_n, st.get("total_dur", "?")), ""]
+    else:
+        out = ["【分镜表】%d 个画面，总长 %s 秒，其中黑镜 %s 个、图片 %s 个"
+               % (total_n, st.get("total_dur", "?"), st.get("black", "?"), st.get("images", 0)), ""]
     for s in items:
         out.append("画面 %d [%.2f 秒] %s" % (s["n"], s.get("dur", 0), s.get("text", "")))
         out.append("    画面内容：%s" % (s.get("scene") or "（未填）"))
@@ -469,6 +548,9 @@ def read_shots(include_media=True):
         if mid:
             cur = "%s  [id=%s]" % (mm.get(mid, {}).get("name", mid), mid)
         out.append("    当前素材：%s" % cur)
+        cands = s.get("candidates") or []
+        if cands:
+            out.append("    已有 AI 候选：%d 条（找：%s）" % (len(cands), s.get("cand_query") or ""))
         p = prob.get(str(s["n"])) or []
         if p:
             out.append("    问题：%s" % "；".join(p))
@@ -518,6 +600,8 @@ def fill_shots(rows):
             s["src_out"] = 0.0
             s["black"] = True
             s["note"] = (r.get("note") or "").strip()
+            s.pop("candidates", None)
+            s.pop("cand_query", None)
             done.append(n)
             continue
         if key:
@@ -529,6 +613,8 @@ def fill_shots(rows):
                 miss.append("%s（素材不存在）" % key)
                 continue
             s["media"] = m["id"]
+            s.pop("candidates", None)
+            s.pop("cand_query", None)
             s["black"] = False
             if m["kind"] == "image":
                 s["src_in"] = 0.0
@@ -559,6 +645,140 @@ def fill_shots(rows):
             msg += "\n画面 %s：%s" % (n, "；".join(v))
     if miss:
         msg += "\n\n没处理：%s" % miss
+    return msg
+
+
+def _search_tokens(q):
+    """把查询切成字面检索词：整段 + 中文二字词（不依赖任何词典/模型）"""
+    import re as _re
+    s = _re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", " ", (q or "").strip().lower())
+    toks = set()
+    for seg in s.split():
+        if len(seg) < 2:
+            continue
+        toks.add(seg)
+        if any("\u4e00" <= c <= "\u9fff" for c in seg):
+            for i in range(len(seg) - 1):
+                toks.add(seg[i:i + 2])
+    return sorted(toks)
+
+
+def search_media(query, limit=20, kind="all", skip_used=False):
+    """按字面词召回素材：分词 + 命中计数，不懂语义、不联网。
+    agent 负责换词多搜几轮，并看四帧拼图判断。"""
+    q = (query or "").strip()
+    if not q:
+        return "query 不能为空：请给一段用户原话或场景描述，例如「孩子们围在一起做木工」。"
+    try:
+        limit = max(1, min(40, int(limit or 20)))
+    except (TypeError, ValueError):
+        limit = 20
+    toks = _search_tokens(q)
+    if not toks:
+        return "query 太短，换一个具体的场景描述（例如「孩子们围在一起做木工」）。"
+    desc = load_desc()["items"]
+    used = {}
+    for s in (load_json(SHOTS, {}).get("items") or []):
+        mid = s.get("media") or ""
+        if mid:
+            used[mid] = used.get(mid, 0) + 1
+    vids = media_list(kind if kind in ("video", "image") else "all")
+    all_n = len(media_list("all"))
+    scored = []
+    for v in vids:
+        d = desc.get(v["id"]) or {}
+        tags = d.get("tags") or {}
+        tag_txt = " ".join(x for dim in store.DIM_ORDER for x in (tags.get(dim) or []))
+        parts = [
+            (d.get("what") or "", 3.0),
+            (" ".join(d.get("fit") or []), 3.0),
+            (tag_txt, 2.0),
+            (d.get("note") or "", 1.0),
+            ((v.get("name") or "") + " " + (v.get("file") or ""), 0.5),
+        ]
+        score, hits = 0.0, []
+        for t in toks:
+            got = False
+            for txt, w in parts:
+                if not txt:
+                    continue
+                c = txt.lower().count(t)
+                if c:
+                    got = True
+                    score += w * min(c, 2)
+            if got:
+                hits.append(t)
+        if score <= 0:
+            continue
+        if skip_used and used.get(v["id"], 0) > 0:
+            continue
+        scored.append((score, hits, v, d))
+    if not scored:
+        return ("【素材搜索】查询「%s」没有匹配到任何素材（库内共 %d 条，纯字面匹配）。\n"
+                "换个说法再搜：拆成更短更常见的词，或换同义词（例如「小朋友 / 孩子」「手工 / 木工」「围坐 / 围在一起」）。"
+                % (q, all_n))
+    scored.sort(key=lambda x: (-x[0], -(x[2].get("dur") or 0)))
+    out = ["【素材搜索】查询「%s」｜库内 %d 条，字面匹配 %d 条（检索词：%s），按相关度前 %d 条："
+           % (q, all_n, len(scored), "、".join(toks[:10]), min(limit, len(scored))), ""]
+    for i, (score, hits, v, d) in enumerate(scored[:limit], 1):
+        p = os.path.join(SHEETS, v["sheet"]) if v.get("sheet") else ""
+        spec = ("视频 %.1fs" % (v.get("dur") or 0)) if v["kind"] == "video" else "图片"
+        spec += " · %d×%d %s" % (v["w"], v["h"], "横" if v["w"] > v["h"] else "竖")
+        out.append("%d. %s  [id=%s] · %s · 本片用过 %d 次 · 命中：%s"
+                   % (i, v["name"], v["id"], spec, used.get(v["id"], 0), "、".join(hits[:6])))
+        out.append("    what: %s" % (d.get("what") or "（未写描述）"))
+        if d.get("fit"):
+            out.append("    fit : %s" % "、".join(d["fit"]))
+        out.append("    四帧拼图：%s" % (p if p and os.path.exists(p) else "（缺，去工作台重扫）"))
+    out += ["", "下一步：看四帧拼图挑 3–6 条最符合的，用 set_shot_candidates 写到对应画面；不够贴切就换个说法再搜。"]
+    return "\n".join(out)
+
+
+def set_shot_candidates(n, items, query=""):
+    d = load_json(SHOTS, {})
+    rows = d.get("items") or []
+    try:
+        n = int(n or 0)
+    except (TypeError, ValueError):
+        n = 0
+    s = next((x for x in rows if x.get("n") == n), None)
+    if s is None:
+        return "找不到画面 %s。先用 read_shots(only_shot=%s) 确认画面序号。" % (n, n)
+    vids = media_list("all")
+    by_id = {v["id"]: v for v in vids}
+    by_name = {}
+    for v in vids:
+        by_name.setdefault(v.get("name") or "", []).append(v)
+    clean, miss = [], []
+    for it in items or []:
+        key = str(it.get("id") or it.get("name") or "").strip()
+        m = by_id.get(key)
+        if not m:
+            cand = by_name.get(key) or []
+            m = cand[0] if len(cand) == 1 else None
+        if not m:
+            miss.append(key or "?")
+            continue
+        if any(c["id"] == m["id"] for c in clean):
+            continue
+        clean.append({"id": m["id"], "reason": str(it.get("reason") or "").strip()})
+    clean = clean[:8]
+    if not clean:
+        s.pop("candidates", None)
+        s.pop("cand_query", None)
+        save_json(SHOTS, d)
+        msg = "已清空画面 %d 的 AI 候选。" % s["n"]
+        if miss:
+            msg += "（传入的 id 都不在素材库里：%s）" % "、".join(miss[:5])
+        return msg
+    s["candidates"] = clean
+    s["cand_query"] = str(query or "").strip()
+    save_json(SHOTS, d)
+    msg = ("已为画面 %d 写入 %d 条 AI 候选%s。请用户到工作台「分镜」点该画面的「更换素材」，"
+           "在弹窗顶部「AI 候选」里点卡片替换。" %
+           (s["n"], len(clean), ("（找：%s）" % s["cand_query"]) if s["cand_query"] else ""))
+    if miss:
+        msg += "\n以下 id 无效已跳过：%s" % "、".join(miss[:5])
     return msg
 
 

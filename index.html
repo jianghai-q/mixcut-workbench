@@ -316,6 +316,8 @@ audio{flex:1;min-width:220px;height:34px}
 .pk-card .n{font-size:10.5px;padding:5px 7px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-card .d{font-size:10px;color:var(--faint);padding:1px 7px 6px}
 .pk-use{font-style:normal;color:var(--amber)}
+.pk-reason{font-size:10.5px;color:var(--accent);padding:0 7px 7px;line-height:1.45}
+.sn-cand{color:var(--accent);font-weight:600}
 .pk-what{
   font-size:10.5px;color:var(--muted);padding:0 7px 7px;line-height:1.4;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
@@ -1045,6 +1047,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
     </div>
     <div class="pk-tagbar" id="pkTags"></div>
     <div class="pk-scroll">
+      <div id="pkCandWrap" style="display:none">
+        <div class="pk-sec" style="color:var(--accent)">AI 候选 <span id="pkCandQ" style="font-weight:400;color:var(--muted)"></span><span style="float:right;font-weight:400;color:var(--faint)">agent 筛选 · 点卡片直接换上</span></div>
+        <div class="pk-grid" id="pkCand"></div>
+      </div>
       <div id="pkRecWrap" style="display:none">
         <div class="pk-sec">推荐 · 按当前画面匹配</div>
         <div class="pk-grid" id="pkRec"></div>
@@ -1670,11 +1676,13 @@ function renderShots(j) {
     const ents = s.sents || [s.n];
     const pTag = s.parts > 1 ? ` · ${s.part}/${s.parts}` : "";
     const gTag = ents.length > 1 ? ` · ${ents[0]}–${ents[ents.length - 1]} 句` : "";
+    const nc = (s.candidates || []).length;
+    const cTag = nc ? ` · <span class="sn-cand">有候选 ${nc}</span>` : "";
     return `<div class="sn-row${bad ? " bad" : ""}${s.black ? " black" : ""}${s.n === curShot ? " on" : ""}" data-shot="${s.n}">
       <span class="sn-n">${s.n}</span>
       <div class="sn-body">
         <div class="sn-text">${esc(s.text)}</div>
-        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag} · ${esc(tail)}</div>
+        <div class="sn-meta">${s.dur.toFixed(2)}s${pTag}${gTag}${cTag} · ${esc(tail)}</div>
       </div>
       <i class="sn-dot"></i>
     </div>`;
@@ -1745,6 +1753,7 @@ function shotDetail(s, items, problems) {
           <span class="mtag">更换 ›</span>
         </button>
         ${m ? `<label style="margin-top:5px">${m.w}×${m.h} ${m.h > m.w ? "竖屏" : "横屏"} · ${isImg ? "图片素材" : `素材共 ${m.dur.toFixed(1)} 秒`}</label>` : ""}
+        ${(s.candidates || []).length ? `<div class="shint" style="color:var(--accent)">有 ${s.candidates.length} 个 AI 候选 · 点上方「更换 ›」查看</div>` : ""}
         ${m && m.kind === "video" ? `<button class="sbtn" id="trimBtn" style="width:100%;margin-top:6px">修剪片段 · 看画面选起止</button>` : ""}
       </div>
       ${isImg ? `<div class="sd-field">
@@ -2039,13 +2048,14 @@ async function pkQuery(q, limit) {
   return fetch(url, { cache: "no-store" }).then(r => r.json());
 }
 
-function pkCard(x, on) {
+function pkCard(x, on, reason) {
   const used = x.use ? `<i class="pk-use">用过 ${x.use}</i>` : "";
   return `<div class="pk-card${on ? " on" : ""}" data-m="${esc(x.id)}" data-kind="${x.kind}" data-dur="${x.dur || 0}">
     ${x.sheet ? `<img src="/sheets/${esc(x.sheet)}" alt="" loading="lazy">` : ""}
     <div class="n" title="${esc(x.file || x.name)}">${esc(x.name)}</div>
     <div class="d">${x.kind === "image" ? "图片" : `${(x.dur || 0).toFixed(1)}s`} · ${x.w}×${x.h} ${x.h > x.w ? "竖" : "横"} ${used}</div>
     ${x.what ? `<div class="pk-what">${esc(x.what)}</div>` : ""}
+    ${reason ? `<div class="pk-reason">${esc(reason)}</div>` : ""}
   </div>`;
 }
 
@@ -2123,9 +2133,31 @@ function openPicker() {
   document.getElementById("pkSearch").value = "";
   document.querySelectorAll(".pkf").forEach(b => b.classList.toggle("on", b.dataset.k === "all"));
   document.getElementById("picker").classList.add("on");
+  loadPkCandidates();
   renderPickRec();
   renderPicker();
   document.getElementById("pkSearch").focus();
+}
+
+// AI 候选：agent 通过 MCP 写到 shots.json 里，每次打开弹窗实时拉一次
+async function loadPkCandidates() {
+  const wrap = document.getElementById("pkCandWrap");
+  try {
+    const d = await fetch(`/api/shots/candidates?n=${curShot}`, { cache: "no-store" }).then(r => r.json());
+    const items = (d && d.ok && d.items) || [];
+    if (!items.length) {
+      wrap.style.display = "none";
+      document.getElementById("pkCand").innerHTML = "";
+      return;
+    }
+    const s = (shotData.items || []).find(x => x.n === curShot);
+    document.getElementById("pkCandQ").textContent = d.query ? `· 找：${d.query}` : "";
+    document.getElementById("pkCand").innerHTML = items.map(x =>
+      pkCard(x, s && x.id === s.media, x.reason)).join("");
+    wrap.style.display = "block";
+  } catch (e) {
+    wrap.style.display = "none";
+  }
 }
 
 document.getElementById("pkTags").addEventListener("click", (ev) => {
@@ -2165,6 +2197,10 @@ document.getElementById("pkGrid").addEventListener("click", (ev) => {
   if (card) pickMedia(card);
 });
 document.getElementById("pkRec").addEventListener("click", (ev) => {
+  const card = ev.target.closest("[data-m]");
+  if (card) pickMedia(card);
+});
+document.getElementById("pkCand").addEventListener("click", (ev) => {
   const card = ev.target.closest("[data-m]");
   if (card) pickMedia(card);
 });
