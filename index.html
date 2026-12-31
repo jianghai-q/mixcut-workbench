@@ -387,13 +387,16 @@ audio{flex:1;min-width:220px;height:34px}
 /* 剪映式封面编辑：源图直接放进 9:16 画框，用 GPU transform 拖拽/缩放，画面始终铺满画框 */
 .cstage{position:relative;z-index:0;justify-self:center;max-width:100%;line-height:0;overflow:hidden;border-radius:12px;background:#0b1220}
 .cstage .cpreview{visibility:hidden}            /* 只负责撑出 9:16 尺寸 */
+/* 静止的背景层：同一张图模糊压暗铺满，图片拖开时露出来的是它，它自己不跟着动 */
+.cbackdrop{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  filter:blur(18px) brightness(.5);transform:scale(1.08);z-index:0;pointer-events:none}
 .cplane{position:absolute;inset:0;overflow:hidden;z-index:1}
 .csrc{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none;user-select:none;-webkit-user-drag:none;max-width:none}
 .cscrim{position:absolute;inset:0;z-index:2;pointer-events:none}
 .cover-ov{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;user-select:none}
 /* 还没选素材时留一块同比例的占位，避免页面看着是空的 */
 .cframe.noimg .cstage{border:1px dashed #334155;background:none}
-.cframe.noimg .cplane,.cframe.noimg .cscrim,.cframe.noimg .cover-ov,.cframe.noimg .cratio{display:none}
+.cframe.noimg .cbackdrop,.cframe.noimg .cplane,.cframe.noimg .cscrim,.cframe.noimg .cover-ov,.cframe.noimg .cratio{display:none}
 /* 预览上的拖动层：三个文字元素各一个框 */
 .cframe{position:relative;justify-self:center;max-width:100%;line-height:0;cursor:grab}
 .cframe.panning{cursor:grabbing}
@@ -874,6 +877,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
           <div class="cstage">
             <img id="coverSizer" class="cpreview" alt="" aria-hidden="true"
                  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1080' height='1920' viewBox='0 0 9 16'/%3E">
+            <img id="coverBg" class="cbackdrop" alt="" aria-hidden="true" draggable="false">
             <div class="cplane" id="coverPlane">
               <img id="coverPreview" class="csrc" alt="封面预览" draggable="false">
             </div>
@@ -3019,7 +3023,8 @@ let coverExported = false;
 /* 剪映式视图：focus.x/y 是裁切窗在可拖范围里的比例（0–1），zoom 1–3 倍；
    全部本地即时生效，只在导出/保存封面时交给服务端按同样参数出全尺寸成图 */
 const CV_W = 1080, CV_H = 1920;
-let coverView = { x: 0.5, y: 0.45, zoom: 1 };
+let coverView = { x: 0.5, y: 0.45, zoom: 1, dx: 0, dy: 0 };   // dx/dy：自由平移（画布宽高的比例，图片可拖开露背景）
+const PAN_MAX = 1.0;
 let ovSeq = 0;
 
 let coverBoxes = null;
@@ -3043,6 +3048,7 @@ async function loadCover() {
     const cv = document.getElementById("coverPreview");
     cv.removeAttribute("src");
     cv.dataset.key = "";
+    document.getElementById("coverBg").removeAttribute("src");
     document.getElementById("coverOverlay").removeAttribute("src");
     document.getElementById("coverFrame").classList.add("noimg");
     document.getElementById("coverHits").innerHTML = "";
@@ -3095,7 +3101,9 @@ function paintCover(c) {
   const f = c.focus || {};
   coverView = { x: f.x == null ? 0.5 : Math.max(0, Math.min(1, +f.x)),
                 y: f.y == null ? 0.45 : Math.max(0, Math.min(1, +f.y)),
-                zoom: Math.max(1, Math.min(3, +f.zoom || 1)) };
+                zoom: Math.max(1, Math.min(3, +f.zoom || 1)),
+                dx: Math.max(-PAN_MAX, Math.min(PAN_MAX, +f.dx || 0)),
+                dy: Math.max(-PAN_MAX, Math.min(PAN_MAX, +f.dy || 0)) };
   paintEl("Title", c.title || {});
   paintEl("Sub", c.subtitle || {});
   paintEl("Badge", c.badge || {});
@@ -3133,7 +3141,7 @@ function collectCover() {
   return {
     image: old.image || "",
     src_ts: old.src_ts || 0.3,
-    focus: { x: coverView.x, y: coverView.y, zoom: coverView.zoom, dx: 0, dy: 0 },
+    focus: { x: coverView.x, y: coverView.y, zoom: coverView.zoom, dx: coverView.dx, dy: coverView.dy },
     title: collectEl("Title", "title"),
     subtitle: collectEl("Sub", "subtitle"),
     badge: badge,
@@ -3196,29 +3204,38 @@ function applyView() {
   const slackY = Math.max(0, b.nh0 * z - CV_H);
   img.style.width = (b.nw0 / CV_W * 100).toFixed(4) + "%";
   img.style.height = (b.nh0 / CV_H * 100).toFixed(4) + "%";
+  // 裁切窗左上角（画布像素）：基准位置（焦点） - 自由平移；超出图片的部分由静止背景层垫底
+  const cropX = coverView.x * slackX - coverView.dx * CV_W;
+  const cropY = coverView.y * slackY - coverView.dy * CV_H;
   img.style.transform =
-    `translate3d(${(-coverView.x * slackX * k).toFixed(2)}px, ${(-coverView.y * slackY * k).toFixed(2)}px, 0) scale(${z})`;
+    `translate3d(${(-cropX * k).toFixed(2)}px, ${(-cropY * k).toFixed(2)}px, 0) scale(${z})`;
   updateCoverStat();
 }
 
-/* 以鼠标点为中心缩放：光标下的那个画面点在缩放后保持不动 */
+/* 以鼠标点为中心缩放：光标下的那个画面点在缩放后保持不动（位移用 dx/dy 吸收，焦点 x/y 不变） */
 function zoomAt(cx, cy, factor) {
   const b = coverBaseSize();
   if (!b) return;
   const z0 = coverView.zoom;
   const z1 = Math.max(1, Math.min(3, +(z0 * factor).toFixed(4)));
   if (z1 === z0) return;
+  const s = z1 / z0;
+  // 当前裁切窗在（已缩放）图片坐标系里的起点
   const sx0 = Math.max(0, b.nw0 * z0 - CV_W), sy0 = Math.max(0, b.nh0 * z0 - CV_H);
-  const u = (coverView.x * sx0 + cx) / (b.nw0 * z0);   // 光标下对应的图像内容位置（0..1）
-  const v = (coverView.y * sy0 + cy) / (b.nh0 * z0);
+  const cropX0 = coverView.x * sx0 - coverView.dx * CV_W;
+  const cropY0 = coverView.y * sy0 - coverView.dy * CV_H;
+  // 光标下的图像点在缩放后的坐标
+  const gx1 = (cropX0 + cx) * s;
+  const gy1 = (cropY0 + cy) * s;
   const sx1 = Math.max(0, b.nw0 * z1 - CV_W), sy1 = Math.max(0, b.nh0 * z1 - CV_H);
+  const baseX1 = coverView.x * sx1, baseY1 = coverView.y * sy1;
   coverView.zoom = z1;
-  coverView.x = sx1 > 0 ? Math.max(0, Math.min(1, (u * b.nw0 * z1 - cx) / sx1)) : 0.5;
-  coverView.y = sy1 > 0 ? Math.max(0, Math.min(1, (v * b.nh0 * z1 - cy) / sy1)) : 0.45;
+  coverView.dx = Math.max(-PAN_MAX, Math.min(PAN_MAX, (baseX1 - (gx1 - cx)) / CV_W));
+  coverView.dy = Math.max(-PAN_MAX, Math.min(PAN_MAX, (baseY1 - (gy1 - cy)) / CV_H));
 }
 
 function resetCoverView() {
-  coverView = { x: 0.5, y: 0.45, zoom: 1 };
+  coverView = { x: 0.5, y: 0.45, zoom: 1, dx: 0, dy: 0 };
 }
 
 /* 压暗：和 cover.py 的 apply_scrim 同一公式，用多段渐变近似 */
@@ -3253,7 +3270,10 @@ function loadCoverSource() {
   img.onerror = () => {
     document.getElementById("coverStat").innerHTML = `<span class="warn">源图加载失败</span>`;
   };
-  img.src = `/api/cover/source?image=${encodeURIComponent(conf.image)}&ts=${conf.src_ts || 0.3}&t=${Date.now()}`;
+  const url = `/api/cover/source?image=${encodeURIComponent(conf.image)}&ts=${conf.src_ts || 0.3}&t=${Date.now()}`;
+  img.src = url;
+  const bg = document.getElementById("coverBg");
+  if (bg) bg.src = url;          // 背景层用同一张图（CSS 模糊压暗，静止不动）
 }
 
 async function refreshText() {
@@ -3504,8 +3524,7 @@ document.getElementById("crOn").addEventListener("change", (e) => {
   paintRatio();
 });
 
-/* 剪映式拖底图：画面始终铺满画框，拖到边就停（不会露出空白/模糊条）；
-   未放大的方向先滚轮放大就有余量可拖 */
+/* 拖底图：任意方向都能拖（自由平移，未放大也能拖）；拖开后露出的是静止的模糊背景层，背景不跟着动 */
 let imgDrag = null;
 const frameEl = document.querySelector(".cframe");
 frameEl.addEventListener("pointerdown", (ev) => {
@@ -3514,20 +3533,14 @@ frameEl.addEventListener("pointerdown", (ev) => {
   const r = document.querySelector(".cstage").getBoundingClientRect();
   if (!r.width || !r.height) return;
   ev.preventDefault();          // 阻止浏览器启动图片原生拖拽
-  imgDrag = { x0: ev.clientX, y0: ev.clientY, vx: coverView.x, vy: coverView.y, w: r.width };
+  imgDrag = { x0: ev.clientX, y0: ev.clientY, dx0: coverView.dx, dy0: coverView.dy, w: r.width, h: r.height };
   frameEl.classList.add("panning");
   try { frameEl.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
 });
 frameEl.addEventListener("pointermove", (ev) => {
   if (!imgDrag) return;
-  const b = coverBaseSize();
-  if (!b) return;
-  const z = coverView.zoom;
-  const sx = Math.max(0, b.nw0 * z - CV_W), sy = Math.max(0, b.nh0 * z - CV_H);
-  const k = imgDrag.w / CV_W;                    // 显示像素 / 画布像素
-  const dxc = (ev.clientX - imgDrag.x0) / k, dyc = (ev.clientY - imgDrag.y0) / k;
-  if (sx > 0) coverView.x = Math.max(0, Math.min(1, imgDrag.vx - dxc / sx));
-  if (sy > 0) coverView.y = Math.max(0, Math.min(1, imgDrag.vy - dyc / sy));
+  coverView.dx = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dx0 + (ev.clientX - imgDrag.x0) / imgDrag.w));
+  coverView.dy = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dy0 + (ev.clientY - imgDrag.y0) / imgDrag.h));
   applyView();
 });
 ["pointerup", "pointercancel"].forEach(t =>
