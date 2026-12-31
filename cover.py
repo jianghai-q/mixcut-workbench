@@ -8,7 +8,7 @@ import json
 import math
 import os
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from subimg import FONTS, hex_rgba
 
@@ -143,11 +143,11 @@ def save_conf(c):
 
 # ---------- 图片 ----------
 
-def fit_image(path, w=W, h=H, focus=None, zoom=1.0):
-    """铺满画布：按 zoom 放大，再按焦点位置裁切。
+def _scaled_cover(path, w=W, h=H, focus=None, zoom=1.0):
+    """把源图放大到铺满画布，返回 (放大图, 裁切窗口左上角 x, y, 宽, 高)。
 
-    dx/dy 是再自由平移的比例（相对画布宽/高，正数=画面往右/往下移）：
-    即使没放大也允许拖动，拖出边界露出的部分用同一张图模糊压暗做底，不露纯色块。
+    x/y 正常在 [0, nw-w]×[0, nh-h] 内；自由平移（focus.dx/dy）可越界，
+    越界意味着画布边缘会露出背景（预览里是模糊底图，导出时已合成好）。
     """
     im = Image.open(path).convert("RGB")
     scale = max(w / im.width, h / im.height) * max(1.0, float(zoom))
@@ -158,35 +158,48 @@ def fit_image(path, w=W, h=H, focus=None, zoom=1.0):
     fy = float(f.get("y", 0.45))
     pd = float(f.get("dx", 0) or 0)
     pe = float(f.get("dy", 0) or 0)
-    # 裁切窗口在放大后图片里的左上角（正常在 [0, nw-w]×[0, nh-h] 内；自由平移可越界）
     x = int(max(0, min(nw - w, fx * (nw - w)))) - int(round(pd * w))
     y = int(max(0, min(nh - h, fy * (nh - h)))) - int(round(pe * h))
+    return im, x, y, nw, nh
+
+
+def _backdrop_from(im, w, h):
+    """整图缩小→平铺居中裁→高斯模糊→压暗：拖出边界时垫在最底下的模糊背景"""
+    sw, sh = max(1, w // 16), max(1, h // 16)
+    scale = max(sw / im.width, sh / im.height)
+    nw, nh = max(sw, int(im.width * scale + 0.5)), max(sh, int(im.height * scale + 0.5))
+    small = im.resize((nw, nh), Image.BILINEAR)
+    cx, cy = (nw - sw) // 2, (nh - sh) // 2
+    small = small.crop((cx, cy, cx + sw, cy + sh)).filter(ImageFilter.GaussianBlur(2.5))
+    small = small.resize((w, h), Image.BILINEAR)
+    return Image.eval(small, lambda v: int(v * 0.5))
+
+
+def fit_image(path, w=W, h=H, focus=None, zoom=1.0):
+    """导出用的整底图：原图按缩放/平移摆放，露出的边缘用模糊背景补齐"""
+    im, x, y, nw, nh = _scaled_cover(path, w, h, focus, zoom)
     if 0 <= x <= nw - w and 0 <= y <= nh - h:
         return im.crop((x, y, x + w, y + h))
-    # 拖出边界：模糊压暗的同图铺底，再把原图按 (x, y) 贴到画布上（越界部分自动裁掉）
-    canvas = Image.new("RGB", (w, h), (11, 18, 32))
-    small = im.resize((max(1, w // 16), max(1, h // 16)), Image.BILINEAR)
-    bg = small.filter(ImageFilter.GaussianBlur(2.5)).resize((w, h), Image.BILINEAR)
-    bg = Image.eval(bg, lambda v: int(v * 0.5))
-    canvas.paste(bg, (0, 0))
+    canvas = _backdrop_from(im, w, h)
     canvas.paste(im, (-x, -y))
     return canvas
 
 
-def apply_scrim(img, alpha=0.72, start=0.40):
-    """底部渐变压暗，保证白字可读"""
-    w, h = img.size
+def _scrim_mask(w, h, alpha=0.72, start=0.40):
     mask = Image.new("L", (1, h))
     px = mask.load()
     for y in range(h):
         t = (y / h - start) / max(0.01, 1 - start)
         t = min(1.0, max(0.0, t)) ** 1.25
         px[0, y] = int(255 * alpha * t)
-    mask = mask.resize((w, h))
+    return mask.resize((w, h))
+
+
+def apply_scrim(img, alpha=0.72, start=0.40):
+    w, h = img.size
+    mask = _scrim_mask(w, h, alpha, start)
     return Image.composite(Image.new("RGB", (w, h), (0, 0, 0)), img, mask)
 
-
-# ---------- 文字 ----------
 
 def _linear_grad(size, c1, c2):
     w, h = size
@@ -325,15 +338,8 @@ def render_conf(conf=None):
     c = _norm_conf(conf or load_conf())
     if not c.get("image"):
         raise ValueError("还没选封面图")
-    path = resolve_source(c["image"], c.get("src_ts", 0.3))
-
-    img = fit_image(path, W, H, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
-    canvas = img.convert("RGBA")
-    s = c.get("scrim") or {}
-    if s.get("on", True):
-        canvas = apply_scrim(canvas.convert("RGB"), s.get("alpha", 0.72),
-                             s.get("start", 0.40)).convert("RGBA")
-
+    canvas = render_backdrop(c).convert("RGBA")
+    canvas = Image.alpha_composite(canvas, render_photo(c))
     for name in ("title", "subtitle", "badge"):
         el = element_of(c, name)
         if not el:
@@ -394,17 +400,43 @@ def resolve_source(name, ts_frac=0.3):
 
 
 
-def render_bg(conf=None):
-    """只出底图（选图 + 缩放/平移 + 压暗），不带文字；前端拖动/缩放时只换这一层"""
+def render_photo(conf=None, scale=1.0):
+    """原图层（RGBA）：只按缩放/平移摆放原图，露出的边缘透明；压暗只压在照片上。
+
+    scale<1 用于预览（半尺寸出图快 4 倍），不透明像素仍是 255，导出走 render_conf 全尺寸。
+    """
     c = _norm_conf(conf or load_conf())
     if not c.get("image"):
         raise ValueError("还没选封面图")
+    w, h = max(1, int(round(W * scale))), max(1, int(round(H * scale)))
     path = resolve_source(c["image"], c.get("src_ts", 0.3))
-    img = fit_image(path, W, H, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
+    im, x, y, nw, nh = _scaled_cover(path, w, h, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    layer.paste(im, (-x, -y))
     s = c.get("scrim") or {}
     if s.get("on", True):
-        img = apply_scrim(img, s.get("alpha", 0.72), s.get("start", 0.40))
-    return img
+        mask = _scrim_mask(w, h, s.get("alpha", 0.72), s.get("start", 0.40))
+        a = ImageChops.multiply(mask, layer.getchannel("A"))
+        if a.getbbox():
+            dark = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+            dark.putalpha(a)
+            layer = Image.alpha_composite(layer, dark)
+    return layer
+
+
+def render_backdrop(conf=None, scale=1.0):
+    """模糊压暗背景（不随平移/缩放变，只跟原图和压暗设置）：拖出边界时露在后面的就是它"""
+    c = _norm_conf(conf or load_conf())
+    if not c.get("image"):
+        raise ValueError("还没选封面图")
+    w, h = max(1, int(round(W * scale))), max(1, int(round(H * scale)))
+    path = resolve_source(c["image"], c.get("src_ts", 0.3))
+    im = Image.open(path).convert("RGB")
+    bg = _backdrop_from(im, w, h)
+    s = c.get("scrim") or {}
+    if s.get("on", True):
+        bg = apply_scrim(bg, s.get("alpha", 0.72), s.get("start", 0.40))
+    return bg
 
 
 def render_overlay(conf=None):

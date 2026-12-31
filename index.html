@@ -385,11 +385,8 @@ audio{flex:1;min-width:220px;height:34px}
   user-select:none;-webkit-user-drag:none;
 }
 /* 预览分三层：模糊底衬 → 底图（拖动/缩放时只动它）→ 文字层（静止） */
-.cstage{position:relative;justify-self:center;max-width:100%;line-height:0;overflow:hidden;border-radius:12px}
-.cstage .cblur{
-  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-  filter:blur(18px) brightness(.62);transform:scale(1.08);z-index:0;
-}
+.cstage{position:relative;z-index:0;justify-self:center;max-width:100%;line-height:0;overflow:hidden;border-radius:12px}
+.cstage .cblur{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;background:#0b1220}
 #coverPreview{position:relative;z-index:1;transform-origin:center center;will-change:transform}
 .cover-ov{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;user-select:none}
 /* 还没选素材时留一块同比例的占位，避免页面看着是空的 */
@@ -402,7 +399,7 @@ audio{flex:1;min-width:220px;height:34px}
 .cframe{position:relative;justify-self:center;max-width:100%;line-height:0;cursor:grab}
 .cframe.panning{cursor:grabbing}
 /* 3:4 平台居中裁剪示意：只画虚线框+压暗被裁部分，不影响实际导出的 9:16 封面 */
-.cratio{position:absolute;inset:0;pointer-events:none;border-radius:12px;overflow:hidden;
+.cratio{position:absolute;inset:0;pointer-events:none;border-radius:12px;overflow:hidden;z-index:3;
   --cr-top:12.5%;--cr-h:75%;--cr-bot:12.5%}
 .cratio.off{display:none}
 .cratio::before,.cratio::after{content:"";position:absolute;left:0;right:0;background:rgba(15,23,42,.48)}
@@ -412,7 +409,7 @@ audio{flex:1;min-width:220px;height:34px}
   border-top:1.5px dashed rgba(255,255,255,.92);border-bottom:1.5px dashed rgba(255,255,255,.92)}
 .cratio em{position:absolute;left:8px;top:calc(var(--cr-top) + 6px);font-style:normal;font-size:10px;line-height:1.6;
   padding:0 6px;border-radius:4px;background:rgba(15,23,42,.72);color:#fff;letter-spacing:.3px}
-.chits{position:absolute;inset:0;pointer-events:none}
+.chits{position:absolute;inset:0;pointer-events:none;z-index:4}
 .cguides{position:absolute;inset:0;pointer-events:none;z-index:6}
 .cg{position:absolute;background:#f472b6;box-shadow:0 0 0 1px rgba(244,114,182,.25)}
 .cg.v{top:0;bottom:0;width:1px}
@@ -3172,31 +3169,36 @@ function coverStatText(conf) {
   return `9:16 · 1080×1920 · ${ci ? ci.name : "已生成"} · 拖底图移动 · 滚轮缩放 · 拖文字改位置`;
 }
 
+function setBlobImg(id, blob) {
+  const el = document.getElementById(id);
+  if (el.dataset.u) URL.revokeObjectURL(el.dataset.u);
+  const u = URL.createObjectURL(blob);
+  el.dataset.u = u;
+  el.src = u;
+}
+
 async function refreshBg() {
   const conf = collectCover();
   if (!conf.image) return;
   coverConf = { ...coverConf, ...conf };
   const snap = { zoom: coverView.zoom, dx: coverView.dx, dy: coverView.dy };
   const my = ++bgSeq;
+  const body = JSON.stringify({ conf });
+  const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body };
   try {
-    const r = await fetch("/api/cover/bg", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conf })
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
+    const [rp, rb] = await Promise.all([
+      fetch("/api/cover/photo", opts),        // 原图层（透明 PNG，只随拖动/缩放变）
+      fetch("/api/cover/backdrop", opts)      // 模糊背景（JPEG，不随平移/缩放变）
+    ]);
+    if (!rp.ok) {
+      const e = await rp.json().catch(() => ({}));
       document.getElementById("coverStat").innerHTML = `<span class="warn">${esc(e.msg || "渲染失败")}</span>`;
       return;
     }
-    const blob = await r.blob();
+    const [bp, bb] = await Promise.all([rp.blob(), rb.ok ? rb.blob() : Promise.resolve(null)]);
     if (my !== bgSeq) return;          // 已有更新的请求，丢弃旧结果
-    const u = URL.createObjectURL(blob);
-    ["coverPreview", "coverBgBlur"].forEach(id => {
-      const el = document.getElementById(id);
-      if (el.dataset.u) URL.revokeObjectURL(el.dataset.u);
-      el.dataset.u = u;
-      el.src = u;
-    });
+    setBlobImg("coverPreview", bp);
+    if (bb) setBlobImg("coverBgBlur", bb);
     document.getElementById("coverFrame").classList.remove("noimg");
     renderedView = snap;
     applyLiveTransform();              // 请求期间若又动过，保留剩余偏差

@@ -1798,22 +1798,32 @@ class H(BaseHTTPRequestHandler):
             self._json({"ok": True, "url": "/out/" + name, "path": fp, "name": name})
             return
 
-        if p == "/api/cover/bg" or p == "/api/cover/overlay":
-            # 分层预览：底图（JPEG）/ 文字层（透明 PNG），前端叠放，拖动时只做本地变换
+        if p in ("/api/cover/photo", "/api/cover/backdrop", "/api/cover/overlay"):
+            # 分层预览：原图层（透明 PNG）/ 模糊背景（JPEG）/ 文字层（透明 PNG）
+            # 前端叠放；拖动时只动原图层，模糊背景与文字、参考框都静止
             import io
             import cover
             conf = body.get("conf") or cover.load_conf()
             try:
-                img = cover.render_bg(conf) if p == "/api/cover/bg" else cover.render_overlay(conf)
+                if p == "/api/cover/photo":
+                    img = cover.render_photo(conf, 0.5)      # 预览半尺寸，速度约快 4 倍
+                elif p == "/api/cover/backdrop":
+                    img = cover.render_backdrop(conf, 0.5)
+                else:
+                    img = cover.render_overlay(conf)
             except Exception as e:
                 self._json({"ok": False, "msg": str(e)}, 400)
                 return
             buf = io.BytesIO()
-            if p == "/api/cover/bg":
+            if p == "/api/cover/photo" and img.getchannel("A").getextrema()[0] == 255:
+                # 没有被裁掉的边（不需要透明）→ JPEG 又小又快
+                img.convert("RGB").save(buf, "JPEG", quality=86)
+                self._send(200, buf.getvalue(), "image/jpeg")
+            elif p == "/api/cover/backdrop":
                 img.save(buf, "JPEG", quality=86)
                 self._send(200, buf.getvalue(), "image/jpeg")
             else:
-                img.save(buf, "PNG", optimize=True)
+                img.save(buf, "PNG", compress_level=3)
                 self._send(200, buf.getvalue(), "image/png")
             return
 
