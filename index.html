@@ -382,6 +382,7 @@ audio{flex:1;min-width:220px;height:34px}
   width:auto;height:auto;max-width:100%;max-height:calc(100vh - 200px);
   aspect-ratio:9/16;object-fit:contain;
   border-radius:12px;background:#0b1220;display:block;justify-self:center;
+  user-select:none;-webkit-user-drag:none;
 }
 /* 还没选素材时留一块同比例的占位，避免页面看着是空的 */
 #coverPreview:not([src]){
@@ -389,23 +390,24 @@ audio{flex:1;min-width:220px;height:34px}
   border:1px dashed #334155;
 }
 /* 预览上的拖动层：三个文字元素各一个框 */
-.cframe{position:relative;justify-self:center;max-width:100%;line-height:0}
+.cframe{position:relative;justify-self:center;max-width:100%;line-height:0;cursor:grab}
+.cframe.panning{cursor:grabbing}
 /* 3:4 平台居中裁剪示意：只画虚线框+压暗被裁部分，不影响实际导出的 9:16 封面 */
 .cratio{position:absolute;inset:0;pointer-events:none;border-radius:12px;overflow:hidden;
-  --cr-top:12.5%;--cr-h:75%}
+  --cr-top:12.5%;--cr-h:75%;--cr-bot:12.5%}
 .cratio.off{display:none}
-.cratio::before,.cratio::after{content:"";position:absolute;left:0;right:0;height:var(--cr-top);background:rgba(15,23,42,.48)}
-.cratio::before{top:0}
-.cratio::after{bottom:0}
+.cratio::before,.cratio::after{content:"";position:absolute;left:0;right:0;background:rgba(15,23,42,.48)}
+.cratio::before{top:0;height:var(--cr-top)}
+.cratio::after{bottom:0;height:var(--cr-bot)}
 .cratio i{position:absolute;left:0;right:0;top:var(--cr-top);height:var(--cr-h);
   border-top:1.5px dashed rgba(255,255,255,.92);border-bottom:1.5px dashed rgba(255,255,255,.92)}
 .cratio em{position:absolute;left:8px;top:calc(var(--cr-top) + 6px);font-style:normal;font-size:10px;line-height:1.6;
   padding:0 6px;border-radius:4px;background:rgba(15,23,42,.72);color:#fff;letter-spacing:.3px}
 #coverPreview:not([src]) ~ .cratio{display:none}
-.chits{position:absolute;inset:0}
+.chits{position:absolute;inset:0;pointer-events:none}
 .chit{
   position:absolute;border:1px dashed transparent;border-radius:6px;cursor:move;
-  transform:translate(-50%,-50%);touch-action:none;
+  transform:translate(-50%,-50%);touch-action:none;pointer-events:auto;
 }
 .chit:hover{border-color:rgba(59,130,246,.8);background:rgba(59,130,246,.08)}
 .chit span{
@@ -861,7 +863,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       </div>
       <div class="cbody">
         <div class="cframe">
-          <img id="coverPreview" class="cpreview" alt="封面预览">
+          <img id="coverPreview" class="cpreview" alt="封面预览" draggable="false">
           <div class="cratio" id="coverRatio"><i></i><em>3:4 可见区</em></div>
           <div class="chits" id="coverHits"></div>
         </div>
@@ -3297,12 +3299,18 @@ const crLs = {
 let crRatio = crLs.get("cover_ref_ratio", "3:4");
 let crOn = crLs.get("cover_ref_on", "1") !== "0";
 
-function paintRatio() {
+function crVisibleH() {
   if (!CR_RATIO[crRatio]) crRatio = "3:4";
-  const h = Math.min(100, (9 / 16) / CR_RATIO[crRatio] * 100);   // 可见区高度占画布百分比
-  const top = (100 - h) / 2;
+  return Math.min(100, (9 / 16) / CR_RATIO[crRatio] * 100);   // 可见区高度占画布百分比
+}
+
+/* 平台按居中裁剪：参考框固定居中；想选中别的内容，拖的是底图（改 focus.y / 纵向） */
+function paintRatio() {
+  const h = crVisibleH();
+  const gap = ((100 - h) / 2).toFixed(2) + "%";
   const el = document.getElementById("coverRatio");
-  el.style.setProperty("--cr-top", top.toFixed(2) + "%");
+  el.style.setProperty("--cr-top", gap);
+  el.style.setProperty("--cr-bot", gap);
   el.style.setProperty("--cr-h", h.toFixed(2) + "%");
   el.querySelector("em").textContent = crRatio + " 可见区";
   el.classList.toggle("off", !crOn);
@@ -3316,6 +3324,37 @@ document.getElementById("crOn").addEventListener("change", (e) => {
   crLs.set("cover_ref_on", crOn ? "1" : "0");
   paintRatio();
 });
+
+/* 在预览空白处按住上下拖 = 拖底图，改「纵向」focus.y（平台裁剪框不动） */
+let imgDrag = null;
+function syncFy(v) {
+  const sl = document.getElementById("cFy");
+  sl.value = Math.round(Math.max(0, Math.min(1, v)) * 100);
+  document.getElementById("cFyV").textContent = sl.value;
+}
+document.querySelector(".cframe").addEventListener("pointerdown", (ev) => {
+  if (ev.target.closest(".chit")) return;        // 拖的是文字框，交给文字拖动
+  if (!coverConf || !coverConf.image) return;
+  const r = document.getElementById("coverPreview").getBoundingClientRect();
+  if (!r.height) return;
+  ev.preventDefault();          // 阻止浏览器启动图片原生拖拽，否则后续 pointermove 会被吞
+  imgDrag = { y0: ev.clientY, fy0: +document.getElementById("cFy").value / 100, h: r.height, el: ev.currentTarget };
+  ev.currentTarget.classList.add("panning");
+  try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+});
+document.querySelector(".cframe").addEventListener("pointermove", (ev) => {
+  if (!imgDrag) return;
+  // 往上拖（dy<0）看到图的下半部分 → focus.y 变大
+  syncFy(imgDrag.fy0 - (ev.clientY - imgDrag.y0) / imgDrag.h);
+  onCoverInput();
+});
+["pointerup", "pointercancel"].forEach(t =>
+  document.querySelector(".cframe").addEventListener(t, () => {
+    if (!imgDrag) return;
+    imgDrag.el.classList.remove("panning");
+    imgDrag = null;
+    refreshCover();
+  }));
 document.getElementById("crBtns").addEventListener("click", (e) => {
   const b = e.target.closest("[data-cr]");
   if (!b) return;
