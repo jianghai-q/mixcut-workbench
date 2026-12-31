@@ -1798,6 +1798,25 @@ class H(BaseHTTPRequestHandler):
             self._json({"ok": True, "url": "/out/" + name, "path": fp, "name": name})
             return
 
+        if p == "/api/cover/bg" or p == "/api/cover/overlay":
+            # 分层预览：底图（JPEG）/ 文字层（透明 PNG），前端叠放，拖动时只做本地变换
+            import io
+            import cover
+            conf = body.get("conf") or cover.load_conf()
+            try:
+                img = cover.render_bg(conf) if p == "/api/cover/bg" else cover.render_overlay(conf)
+            except Exception as e:
+                self._json({"ok": False, "msg": str(e)}, 400)
+                return
+            buf = io.BytesIO()
+            if p == "/api/cover/bg":
+                img.save(buf, "JPEG", quality=86)
+                self._send(200, buf.getvalue(), "image/jpeg")
+            else:
+                img.save(buf, "PNG", optimize=True)
+                self._send(200, buf.getvalue(), "image/png")
+            return
+
         if p == "/api/cover/preview" or p == "/api/cover/export":
             import io
             import cover

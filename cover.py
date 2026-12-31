@@ -394,6 +394,33 @@ def resolve_source(name, ts_frac=0.3):
 
 
 
+def render_bg(conf=None):
+    """只出底图（选图 + 缩放/平移 + 压暗），不带文字；前端拖动/缩放时只换这一层"""
+    c = _norm_conf(conf or load_conf())
+    if not c.get("image"):
+        raise ValueError("还没选封面图")
+    path = resolve_source(c["image"], c.get("src_ts", 0.3))
+    img = fit_image(path, W, H, c.get("focus"), (c.get("focus") or {}).get("zoom", 1.0))
+    s = c.get("scrim") or {}
+    if s.get("on", True):
+        img = apply_scrim(img, s.get("alpha", 0.72), s.get("start", 0.40))
+    return img
+
+
+def render_overlay(conf=None):
+    """只出文字层（透明底 RGBA），和底图叠起来就是完整封面"""
+    c = _norm_conf(conf or load_conf())
+    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for name in ("title", "subtitle", "badge"):
+        el = element_of(c, name)
+        if not el:
+            continue
+        layer, box = element_layer(el)
+        if layer is not None:
+            canvas.paste(layer, (box["x"], box["y"]), layer)
+    return canvas
+
+
 if __name__ == "__main__":
     import sys
     c = load_conf()
