@@ -390,6 +390,16 @@ audio{flex:1;min-width:220px;height:34px}
 }
 /* 预览上的拖动层：三个文字元素各一个框 */
 .cframe{position:relative;justify-self:center;max-width:100%;line-height:0}
+/* 3:4 平台居中裁剪示意：只画虚线框+压暗被裁部分，不影响实际导出的 9:16 封面 */
+.cratio{position:absolute;inset:0;pointer-events:none;border-radius:12px;overflow:hidden}
+.cratio::before,.cratio::after{content:"";position:absolute;left:0;right:0;height:12.5%;background:rgba(15,23,42,.48)}
+.cratio::before{top:0}
+.cratio::after{bottom:0}
+.cratio i{position:absolute;left:0;right:0;top:12.5%;height:75%;
+  border-top:1.5px dashed rgba(255,255,255,.92);border-bottom:1.5px dashed rgba(255,255,255,.92)}
+.cratio em{position:absolute;left:8px;top:calc(12.5% + 6px);font-style:normal;font-size:10px;line-height:1.6;
+  padding:0 6px;border-radius:4px;background:rgba(15,23,42,.72);color:#fff;letter-spacing:.3px}
+#coverPreview:not([src]) ~ .cratio{display:none}
 .chits{position:absolute;inset:0}
 .chit{
   position:absolute;border:1px dashed transparent;border-radius:6px;cursor:move;
@@ -850,6 +860,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
       <div class="cbody">
         <div class="cframe">
           <img id="coverPreview" class="cpreview" alt="封面预览">
+          <div class="cratio" id="coverRatio"><i></i><em>3:4 可见区</em></div>
           <div class="chits" id="coverHits"></div>
         </div>
         <div class="rside" id="coverPanel">
