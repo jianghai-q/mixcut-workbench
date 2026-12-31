@@ -55,6 +55,7 @@ def reload_paths():
     media.CACHE_FILE = store.lib_file(lib["id"], "media_cache.json")
     try:
         ensure_media_identity()   # 老数据：文件名索引迁到路径 id
+        ensure_doc_consistency()  # 文案变了就清掉旧句子/分镜，别沿用上一条视频的
         ensure_plan()             # 老项目：把现有画面反推成划分决策
     except Exception:
         pass
@@ -719,6 +720,37 @@ def write_sents(data):
     os.replace(tmp, SENT)
 
 
+def clear_script_derived(keep_sents=False):
+    """文案换了 = 换了一条视频：按旧文案产出的句子 / 分镜 / 口播来源一并清空"""
+    fps = [SHOTS, os.path.join(AUDIO, "_voice.json")]
+    if not keep_sents:
+        fps.append(SENT)
+    for fp in fps:
+        try:
+            if os.path.exists(fp):
+                os.remove(fp)
+        except OSError:
+            pass
+
+
+def ensure_doc_consistency():
+    """文案和句子对不上（旧项目 / 中途改过文案）→ 清掉旧的句子与分镜，避免沿用上一条视频的分镜"""
+    if not (os.path.exists(DOC) and os.path.exists(SENT)):
+        return False
+    try:
+        items = read_sents().get("items") or []
+        if not items:
+            return False
+        have = _plain("".join(str(x.get("text") or "") for x in items))
+        want = _plain(read_doc().get("text") or "")
+        if have == want:
+            return False
+    except Exception:
+        return False
+    clear_script_derived()
+    return True
+
+
 def attach_plan(d):
     """把句子上存的合并状态贴回画面，前端不用再拉一次"""
     by_n = {it["n"]: it for it in (read_sents().get("items") or [])}
@@ -796,9 +828,13 @@ def rebuild_shots(sents, old_items):
                         o = next((x for x in xs if x.get("media")), xs[0])
                         break
         if o:
-            for f in SHOT_FIELDS:
-                if o.get(f) not in (None, ""):
-                    s[f] = o[f]
+            op = _plain(o.get("text") or "")
+            np = _plain(s.get("text") or "")
+            same_text = bool(op and np) and (op == np or op in np or np in op)
+            if same_text:
+                for f in SHOT_FIELDS:
+                    if o.get(f) not in (None, ""):
+                        s[f] = o[f]
 
     kept = sum(1 for s in new if s.get("media"))
     missing = len(new) - kept
@@ -1260,9 +1296,15 @@ class H(BaseHTTPRequestHandler):
             return
 
         if p == "/api/doc":
+            new_text = body.get("text", "")
+            old_text = read_doc().get("text", "")
             with open(DOC, "w", encoding="utf-8") as f:
-                f.write(body.get("text", ""))
-            self._json({"ok": True, **read_doc()})
+                f.write(new_text)
+            cleared = False
+            if _plain(old_text) != _plain(new_text) and (os.path.exists(SENT) or os.path.exists(SHOTS)):
+                clear_script_derived()
+                cleared = True
+            self._json({"ok": True, "cleared": cleared, **read_doc()})
             return
 
         if p == "/api/split":
@@ -1277,11 +1319,12 @@ class H(BaseHTTPRequestHandler):
 
             # 重新拆句时，文本相同的句子继承已填的画面与线索，别让改动白费
             exact, loose = {}, {}
+            old_items = []
             if os.path.exists(SENT):
                 try:
                     with open(SENT, encoding="utf-8") as f:
-                        old = json.load(f)
-                    for it in old.get("items", []):
+                        old_items = json.load(f).get("items", [])
+                    for it in old_items:
                         pair = (it.get("scene", ""), it.get("clue", ""))
                         if any(pair):
                             exact[it["text"]] = pair
@@ -1295,6 +1338,12 @@ class H(BaseHTTPRequestHandler):
                     it["scene"], it["clue"] = pair
                     kept += 1
 
+            new_plain = _plain("".join(it["text"] for it in items))
+            old_plain = _plain("".join(x.get("text", "") for x in old_items)) if os.path.exists(SENT) else ""
+            if old_plain and old_plain != new_plain:
+                clear_script_derived(keep_sents=True)   # 文案换了：旧分镜和口播来源作废
+            with open(DOC, "w", encoding="utf-8") as f:
+                f.write(text)          # 拆句以当前输入为准，顺便同步文案，避免稍后自动保存再触发一次清空
             with open(SENT, "w", encoding="utf-8") as f:
                 json.dump({"limit": limit, "items": items}, f, ensure_ascii=False, indent=1)
             self._json({"ok": True, "items": items, "limit": limit, "inherited": kept})

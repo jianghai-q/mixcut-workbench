@@ -1184,7 +1184,13 @@ async function save() {
       body: JSON.stringify({ text: ta.value })
     });
     const j = await r.json();
-    mark(false, "已保存 " + j.saved_at.slice(11, 19));
+    mark(false, j.cleared ? "已保存 · 文案改了，旧句子和分镜已清空" : "已保存 " + j.saved_at.slice(11, 19));
+    if (j.cleared) {
+      shotData = { items: [] };      // 分镜已清空，别让已打开的分镜页还留着旧画面
+      curShot = 0;
+      document.getElementById("shotNav").innerHTML = "";
+      document.getElementById("shotMain").innerHTML = "";
+    }
   } catch (e) { mark(false, "未连接"); }
 }
 
