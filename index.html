@@ -2992,6 +2992,7 @@ setInterval(() => {
 
 /* ---------- 封面 ---------- */
 let coverConf = null, coverImages = [], coverTimer = null, cpKind = "all", cpKw = "";
+let coverPan = { dx: 0, dy: 0 };     // 底图自由平移（相对画布宽/高，0 = 铺满默认位置）
 let coverExported = false;
 
 let coverBoxes = null;
@@ -3063,6 +3064,7 @@ function paintCover(c) {
   setRange("cFx", Math.round((c.focus.x || 0.5) * 100));
   setRange("cFy", Math.round((c.focus.y || 0.45) * 100));
   setRange("cZoom", Math.round((c.focus.zoom || 1) * 100));
+  coverPan = { dx: +(c.focus && c.focus.dx) || 0, dy: +(c.focus && c.focus.dy) || 0 };
   paintEl("Title", c.title || {});
   paintEl("Sub", c.subtitle || {});
   paintEl("Badge", c.badge || {});
@@ -3099,7 +3101,8 @@ function collectCover() {
   return {
     image: old.image || "",
     src_ts: old.src_ts || 0.3,
-    focus: { x: +g("cFx").value / 100, y: +g("cFy").value / 100, zoom: +g("cZoom").value / 100 },
+    focus: { x: +g("cFx").value / 100, y: +g("cFy").value / 100, zoom: +g("cZoom").value / 100,
+             dx: coverPan.dx, dy: coverPan.dy },
     title: collectEl("Title", "title"),
     subtitle: collectEl("Sub", "subtitle"),
     badge: badge,
@@ -3155,7 +3158,7 @@ async function refreshCover() {
     img.src = u;
     const ci = (coverImages || []).find(x => x.id === conf.image);
     document.getElementById("coverStat").textContent =
-      `9:16 · 1080×1920 · ${ci ? ci.name : "已生成"} · 拖动文字可改位置`;
+      `9:16 · 1080×1920 · ${ci ? ci.name : "已生成"} · 拖文字改位置 · 拖底图移动 · 滚轮缩放`;
     loadCoverBoxes();
   } catch (e) { /* 忽略 */ }
 }
@@ -3325,27 +3328,24 @@ document.getElementById("crOn").addEventListener("change", (e) => {
   paintRatio();
 });
 
-/* 在预览空白处按住上下拖 = 拖底图，改「纵向」focus.y（平台裁剪框不动） */
+/* 预览上按住底图随便拖（上下左右都行）：没放大也能拖，拖出边界用模糊底图补位 */
 let imgDrag = null;
-function syncFy(v) {
-  const sl = document.getElementById("cFy");
-  sl.value = Math.round(Math.max(0, Math.min(1, v)) * 100);
-  document.getElementById("cFyV").textContent = sl.value;
-}
+const PAN_MAX = 0.75;
 document.querySelector(".cframe").addEventListener("pointerdown", (ev) => {
   if (ev.target.closest(".chit")) return;        // 拖的是文字框，交给文字拖动
   if (!coverConf || !coverConf.image) return;
   const r = document.getElementById("coverPreview").getBoundingClientRect();
-  if (!r.height) return;
+  if (!r.width || !r.height) return;
   ev.preventDefault();          // 阻止浏览器启动图片原生拖拽，否则后续 pointermove 会被吞
-  imgDrag = { y0: ev.clientY, fy0: +document.getElementById("cFy").value / 100, h: r.height, el: ev.currentTarget };
+  imgDrag = { x0: ev.clientX, y0: ev.clientY, dx0: coverPan.dx, dy0: coverPan.dy,
+              w: r.width, h: r.height, el: ev.currentTarget };
   ev.currentTarget.classList.add("panning");
   try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
 });
 document.querySelector(".cframe").addEventListener("pointermove", (ev) => {
   if (!imgDrag) return;
-  // 往上拖（dy<0）看到图的下半部分 → focus.y 变大
-  syncFy(imgDrag.fy0 - (ev.clientY - imgDrag.y0) / imgDrag.h);
+  coverPan.dx = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dx0 + (ev.clientX - imgDrag.x0) / imgDrag.w));
+  coverPan.dy = Math.max(-PAN_MAX, Math.min(PAN_MAX, imgDrag.dy0 + (ev.clientY - imgDrag.y0) / imgDrag.h));
   onCoverInput();
 });
 ["pointerup", "pointercancel"].forEach(t =>
@@ -3355,6 +3355,20 @@ document.querySelector(".cframe").addEventListener("pointermove", (ev) => {
     imgDrag = null;
     refreshCover();
   }));
+
+/* 滚轮缩放底图（100%–220%，和右侧「缩放」滑杆联动） */
+document.querySelector(".cframe").addEventListener("wheel", (ev) => {
+  if (!coverConf || !coverConf.image) return;
+  ev.preventDefault();
+  const sl = document.getElementById("cZoom");
+  const step = ev.deltaY < 0 ? 6 : -6;
+  const v = Math.max(+sl.min, Math.min(+sl.max, +sl.value + step));
+  if (v === +sl.value) return;
+  sl.value = v;
+  document.getElementById("cZoomV").textContent = v;
+  onCoverInput();
+}, { passive: false });
+
 document.getElementById("crBtns").addEventListener("click", (e) => {
   const b = e.target.closest("[data-cr]");
   if (!b) return;
@@ -3404,6 +3418,7 @@ function renderCoverPicker() {
 document.getElementById("cpGrid").addEventListener("click", (ev) => {
   const card = ev.target.closest("[data-m]");
   if (!card) return;
+  coverPan = { dx: 0, dy: 0 };       // 换底图后回到居中铺满
   coverConf = { ...(coverConf || {}), image: card.dataset.m };
   document.getElementById("cpicker").classList.remove("on");
   paintCover({ ...collectCover(), image: card.dataset.m });
@@ -3436,6 +3451,7 @@ document.getElementById("cpFile").addEventListener("change", async (ev) => {
   try {
     const it = await uploadLocalImage(f);
     coverImages = (coverImages || []).filter(x => x.id !== it.id).concat([it]);
+    coverPan = { dx: 0, dy: 0 };
     coverConf = { ...(coverConf || {}), image: it.id };
     document.getElementById("cpicker").classList.remove("on");
     paintCover({ ...collectCover(), image: it.id });

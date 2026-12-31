@@ -60,7 +60,7 @@ def _element(text="", size=48, family="微软雅黑", color="#FFFFFF",
 DEFAULT = {
     "image": "",
     "src_ts": 0.3,
-    "focus": {"x": 0.5, "y": 0.45, "zoom": 1.0},
+    "focus": {"x": 0.5, "y": 0.45, "zoom": 1.0, "dx": 0.0, "dy": 0.0},
     "title": dict(_element("一套课\n两个月的现金流", 124, "阿里巴巴普惠体",
                            shadow_on=True, pos=(54, 80)),
                   line_gap=1.14, stroke=10, stroke_on=True, stroke_color="#0B0B0B",
@@ -144,16 +144,33 @@ def save_conf(c):
 # ---------- 图片 ----------
 
 def fit_image(path, w=W, h=H, focus=None, zoom=1.0):
-    """铺满画布：按 zoom 放大，再按焦点位置裁切"""
+    """铺满画布：按 zoom 放大，再按焦点位置裁切。
+
+    dx/dy 是再自由平移的比例（相对画布宽/高，正数=画面往右/往下移）：
+    即使没放大也允许拖动，拖出边界露出的部分用同一张图模糊压暗做底，不露纯色块。
+    """
     im = Image.open(path).convert("RGB")
     scale = max(w / im.width, h / im.height) * max(1.0, float(zoom))
     nw, nh = max(w, int(im.width * scale + 0.5)), max(h, int(im.height * scale + 0.5))
     im = im.resize((nw, nh), Image.LANCZOS)
-    fx = float((focus or {}).get("x", 0.5))
-    fy = float((focus or {}).get("y", 0.5))
-    x = int(max(0, min(nw - w, fx * (nw - w))))
-    y = int(max(0, min(nh - h, fy * (nh - h))))
-    return im.crop((x, y, x + w, y + h))
+    f = focus or {}
+    fx = float(f.get("x", 0.5))
+    fy = float(f.get("y", 0.45))
+    pd = float(f.get("dx", 0) or 0)
+    pe = float(f.get("dy", 0) or 0)
+    # 裁切窗口在放大后图片里的左上角（正常在 [0, nw-w]×[0, nh-h] 内；自由平移可越界）
+    x = int(max(0, min(nw - w, fx * (nw - w)))) - int(round(pd * w))
+    y = int(max(0, min(nh - h, fy * (nh - h)))) - int(round(pe * h))
+    if 0 <= x <= nw - w and 0 <= y <= nh - h:
+        return im.crop((x, y, x + w, y + h))
+    # 拖出边界：模糊压暗的同图铺底，再把原图按 (x, y) 贴到画布上（越界部分自动裁掉）
+    canvas = Image.new("RGB", (w, h), (11, 18, 32))
+    small = im.resize((max(1, w // 16), max(1, h // 16)), Image.BILINEAR)
+    bg = small.filter(ImageFilter.GaussianBlur(2.5)).resize((w, h), Image.BILINEAR)
+    bg = Image.eval(bg, lambda v: int(v * 0.5))
+    canvas.paste(bg, (0, 0))
+    canvas.paste(im, (-x, -y))
+    return canvas
 
 
 def apply_scrim(img, alpha=0.72, start=0.40):
