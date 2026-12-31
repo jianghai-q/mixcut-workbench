@@ -391,13 +391,15 @@ audio{flex:1;min-width:220px;height:34px}
 /* 预览上的拖动层：三个文字元素各一个框 */
 .cframe{position:relative;justify-self:center;max-width:100%;line-height:0}
 /* 3:4 平台居中裁剪示意：只画虚线框+压暗被裁部分，不影响实际导出的 9:16 封面 */
-.cratio{position:absolute;inset:0;pointer-events:none;border-radius:12px;overflow:hidden}
-.cratio::before,.cratio::after{content:"";position:absolute;left:0;right:0;height:12.5%;background:rgba(15,23,42,.48)}
+.cratio{position:absolute;inset:0;pointer-events:none;border-radius:12px;overflow:hidden;
+  --cr-top:12.5%;--cr-h:75%}
+.cratio.off{display:none}
+.cratio::before,.cratio::after{content:"";position:absolute;left:0;right:0;height:var(--cr-top);background:rgba(15,23,42,.48)}
 .cratio::before{top:0}
 .cratio::after{bottom:0}
-.cratio i{position:absolute;left:0;right:0;top:12.5%;height:75%;
+.cratio i{position:absolute;left:0;right:0;top:var(--cr-top);height:var(--cr-h);
   border-top:1.5px dashed rgba(255,255,255,.92);border-bottom:1.5px dashed rgba(255,255,255,.92)}
-.cratio em{position:absolute;left:8px;top:calc(12.5% + 6px);font-style:normal;font-size:10px;line-height:1.6;
+.cratio em{position:absolute;left:8px;top:calc(var(--cr-top) + 6px);font-style:normal;font-size:10px;line-height:1.6;
   padding:0 6px;border-radius:4px;background:rgba(15,23,42,.72);color:#fff;letter-spacing:.3px}
 #coverPreview:not([src]) ~ .cratio{display:none}
 .chits{position:absolute;inset:0}
@@ -869,6 +871,16 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
             <div class="sline"><span>横向</span><input type="range" id="cFx" min="0" max="100" step="1"><b id="cFxV">50</b></div>
             <div class="sline"><span>纵向</span><input type="range" id="cFy" min="0" max="100" step="1"><b id="cFyV">45</b></div>
             <div class="sline"><span>缩放</span><input type="range" id="cZoom" min="100" max="220" step="2"><b id="cZoomV">100</b></div>
+          </div>
+
+          <div class="sgroup">
+            <div class="shead"><label>平台裁剪参考</label><input type="checkbox" id="crOn" checked></div>
+            <div class="seg3" id="crBtns">
+              <button data-cr="3:4" class="on">3:4</button>
+              <button data-cr="4:5">4:5</button>
+              <button data-cr="1:1">1:1</button>
+              <button data-cr="16:9">16:9</button>
+            </div>
           </div>
 
           <div class="ctabs" id="coverTabs">
@@ -3153,6 +3165,7 @@ function onCoverInput() {
 
 document.getElementById("coverPanel").addEventListener("input", (ev) => {
   const t = ev.target;
+  if (t.id === "crOn") return;        // 裁剪参考框的显示开关，和封面渲染无关
   if (t.type === "range") {
     const l = document.getElementById(t.id + "V");
     if (l) l.textContent = t.value;
@@ -3275,6 +3288,44 @@ document.getElementById("expMask").addEventListener("click", (ev) => {
   if (ev.target.id === "expMask") ev.currentTarget.style.display = "none";
 });
 
+/* 平台裁剪参考框：按 9:16 画布算目标比例的居中可见区 */
+const CR_RATIO = { "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1, "16:9": 16 / 9 };
+const crLs = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 沙箱里存不了就算了 */ } }
+};
+let crRatio = crLs.get("cover_ref_ratio", "3:4");
+let crOn = crLs.get("cover_ref_on", "1") !== "0";
+
+function paintRatio() {
+  if (!CR_RATIO[crRatio]) crRatio = "3:4";
+  const h = Math.min(100, (9 / 16) / CR_RATIO[crRatio] * 100);   // 可见区高度占画布百分比
+  const top = (100 - h) / 2;
+  const el = document.getElementById("coverRatio");
+  el.style.setProperty("--cr-top", top.toFixed(2) + "%");
+  el.style.setProperty("--cr-h", h.toFixed(2) + "%");
+  el.querySelector("em").textContent = crRatio + " 可见区";
+  el.classList.toggle("off", !crOn);
+  document.getElementById("crOn").checked = crOn;
+  document.querySelectorAll("#crBtns button").forEach(b =>
+    b.classList.toggle("on", b.dataset.cr === crRatio));
+}
+
+document.getElementById("crOn").addEventListener("change", (e) => {
+  crOn = e.target.checked;
+  crLs.set("cover_ref_on", crOn ? "1" : "0");
+  paintRatio();
+});
+document.getElementById("crBtns").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cr]");
+  if (!b) return;
+  crRatio = b.dataset.cr;
+  crOn = true;
+  crLs.set("cover_ref_ratio", crRatio);
+  crLs.set("cover_ref_on", "1");
+  paintRatio();
+});
+
 /* 上传本地图片：存进当前库 uploads/ 并登记为素材，返回素材条目 */
 async function uploadLocalImage(file) {
   const r = await fetch("/api/media/upload?name=" + encodeURIComponent(file.name), {
@@ -3376,6 +3427,8 @@ document.getElementById("cpFile").addEventListener("change", async (ev) => {
     if (s.dir) document.getElementById("srcDir").value = s.dir;
     if (s.items && s.items.length) lastScan = s;
   } catch (e) { /* 忽略 */ }
+
+  paintRatio();
 
   // 预取封面保存状态，避免成片页误报“还没导出封面”
   fetch("/api/cover/config", { cache: "no-store" })
